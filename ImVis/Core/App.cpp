@@ -1,0 +1,211 @@
+#include "ImVis/Core/App.h"
+#include "ImVis/Core/Colormaps.h"
+#include "ImVis/Core/ThirdParty.h"
+#include "ImVis/Gpu/GlLoader.h"
+
+#include "IgnoreWarning.h"
+
+#if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
+__START_IGNORING_WARNINGS__
+#if defined(__clang__)
+	__IGNORE_WARNING__("-Weverything")
+#elif defined(_MSC_VER)
+	__IGNORE_WARNING__(4100)
+	__IGNORE_WARNING__(4244)
+	__IGNORE_WARNING__(4464)
+#else
+	__IGNORE_WARNING__("-Wconversion")
+	__IGNORE_WARNING__("-Wold-style-cast")
+	__IGNORE_WARNING__("-Wshadow")
+	__IGNORE_WARNING__("-Wzero-as-null-pointer-constant")
+#endif
+#define GLFW_INCLUDE_NONE
+#include <GLFW/glfw3.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
+__STOP_IGNORING_WARNINGS__
+#endif
+
+#include <cstdio>
+
+namespace ImVis
+{
+	App::App(const AppConfig& config)
+		: _config(config)
+	{
+#if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
+		if (glfwInit() == GLFW_FALSE)
+		{
+			std::fprintf(stderr, "ImVis::App: Failed to initialize GLFW.\n");
+			return;
+		}
+		_glfwInitialized = true;
+
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
+		glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+		glfwWindowHint(GLFW_SAMPLES, _config.msaaSamples);
+
+		_window = glfwCreateWindow(_config.width, _config.height, _config.title.c_str(), nullptr, nullptr);
+		if (_window == nullptr)
+		{
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+			_window = glfwCreateWindow(_config.width, _config.height, _config.title.c_str(), nullptr, nullptr);
+		}
+		if (_window == nullptr)
+		{
+			std::fprintf(stderr, "ImVis::App: Failed to create GLFW OpenGL 4.x window.\n");
+			return;
+		}
+
+		glfwMakeContextCurrent(_window);
+		glfwSwapInterval(_config.vsync ? 1 : 0);
+
+		if (!Gpu::LoadGlFunctions(&glfwGetProcAddress))
+		{
+			std::fprintf(stderr, "ImVis::App: Warning — some OpenGL 4.x functions failed to load.\n");
+		}
+
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+		ImGuiIO& io = ImGui::GetIO();
+		io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+		if (_config.enableDocking)
+		{
+			io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+		}
+		if (_config.enableMultiViewports)
+		{
+			io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+		}
+
+		ImGui_ImplGlfw_InitForOpenGL(_window, true);
+		ImGui_ImplOpenGL3_Init("#version 430 core");
+		_imguiInitialized = true;
+
+		ImPlot::CreateContext();
+		_implotInitialized = true;
+
+		RegisterImPlotColormaps();
+		ApplyTheme(Theme::MatlabDark());
+#else
+		std::fprintf(stderr, "ImVis::App: Built without GLFW windowing backend (install libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev and reconfigure).\n");
+#endif
+	}
+
+	App::~App() noexcept
+	{
+#if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
+		if (_implotInitialized)
+		{
+			ImPlot::DestroyContext();
+			_implotInitialized = false;
+		}
+		if (_imguiInitialized)
+		{
+			ImGui_ImplOpenGL3_Shutdown();
+			ImGui_ImplGlfw_Shutdown();
+			ImGui::DestroyContext();
+			_imguiInitialized = false;
+		}
+		if (_window != nullptr)
+		{
+			glfwDestroyWindow(_window);
+			_window = nullptr;
+		}
+		if (_glfwInitialized)
+		{
+			glfwTerminate();
+			_glfwInitialized = false;
+		}
+#endif
+	}
+
+	void App::SetTheme(const Theme& theme) noexcept
+	{
+		ApplyTheme(theme);
+	}
+
+	void App::RequestClose() noexcept
+	{
+#if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
+		if (_window != nullptr)
+		{
+			glfwSetWindowShouldClose(_window, GLFW_TRUE);
+		}
+#endif
+	}
+
+	void App::Run(const std::function<void(const FrameContext&)>& onFrame)
+	{
+#if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
+		if (_window == nullptr)
+		{
+			return;
+		}
+
+		double lastTime = glfwGetTime();
+		std::uint64_t frameIndex = 0;
+
+		while (glfwWindowShouldClose(_window) == GLFW_FALSE)
+		{
+			glfwPollEvents();
+
+			const double now = glfwGetTime();
+			const double dt = (now - lastTime) > 1e-9 ? (now - lastTime) : 1e-6;
+			lastTime = now;
+
+			int fbWidth = 0;
+			int fbHeight = 0;
+			glfwGetFramebufferSize(_window, &fbWidth, &fbHeight);
+
+			const FrameContext ctx {
+				.elapsedSeconds = now,
+				.deltaSeconds = dt,
+				.deltaMs = dt * 1000.0,
+				.fps = 1.0 / dt,
+				.frameIndex = frameIndex++,
+				.framebufferWidth = fbWidth,
+				.framebufferHeight = fbHeight
+			};
+
+			ImGui_ImplOpenGL3_NewFrame();
+			ImGui_ImplGlfw_NewFrame();
+			ImGui::NewFrame();
+
+			if (onFrame)
+			{
+				onFrame(ctx);
+			}
+
+			ImGui::Render();
+
+			const auto& gl = Gpu::Gl();
+			if (gl.Viewport != nullptr)
+			{
+				gl.Viewport(0, 0, fbWidth, fbHeight);
+				gl.ClearColor(_config.clearColor.r, _config.clearColor.g, _config.clearColor.b, _config.clearColor.a);
+				gl.Clear(Gpu::GlColorBufferBit | Gpu::GlDepthBufferBit);
+			}
+
+			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+			if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0)
+			{
+				GLFWwindow* backupContext = glfwGetCurrentContext();
+				ImGui::UpdatePlatformWindows();
+				ImGui::RenderPlatformWindowsDefault();
+				glfwMakeContextCurrent(backupContext);
+			}
+
+			glfwSwapBuffers(_window);
+		}
+#else
+		if (onFrame)
+		{
+			// No windowing backend in headless build
+		}
+#endif
+	}
+}	 // namespace ImVis

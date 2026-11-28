@@ -1,0 +1,19 @@
+[submodule "cmake"]
+	path = cmake
+	url = git@github.com:pmontalb/CmakeUtilities.git
+[submodule "submodules/glfw"]
+	path = submodules/glfw
+	url = https://github.com/glfw/glfw.git
+[submodule "submodules/implot"]
+	path = submodules/implot
+	url = https://github.com/epezent/implot.git
+[submodule "submodules/googletest"]
+	path = submodules/googletest
+	url = https://github.com/google/googletest.git
+[submodule "submodules/imgui"]
+	path = submodules/imgui
+	url = https://github.com/ocornut/imgui.git
+	branch = docking
+[submodule "submodules/LinearAlgebra"]
+	path = submodules/LinearAlgebra
+	url = git@github.com:pmontalb/LinearAlgebra.git
