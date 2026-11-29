@@ -4,6 +4,7 @@
 #include "ImVis/Core/Colormaps.h"
 #include "ImVis/Core/Export.h"
 #include "ImVis/Core/FormatSpec.h"
+#include "ImVis/Core/TexMath.h"
 #include "ImVis/Core/Theme.h"
 #include "ImVis/Core/Types.h"
 #include "ImVis/Cuda/GlCudaBuffer.h"

@@ -1,11 +1,12 @@
 include_guard()
 
 cmake_minimum_required(VERSION 3.16)
-project(ImVis LANGUAGES C CXX)
+project(ImVis VERSION 0.1.0 LANGUAGES C CXX)
 
 option(IMVIS_USE_CUDA "Enable CUDA <-> OpenGL zero-copy interop" OFF)
 option(IMVIS_USE_LINEAR_ALGEBRA "Enable LinearAlgebra (la::Vector / la::Matrix / Views) integration" ON)
 option(IMVIS_BUILD_EXAMPLES "Build ImVis example applications" ON)
+option(IMVIS_INSTALL "Enable CMake install and find_package(ImVis) export rules" OFF)
 set(IMVIS_USE_GLFW "AUTO" CACHE STRING "Enable GLFW windowing backend (AUTO, ON, OFF)")
 set_property(CACHE IMVIS_USE_GLFW PROPERTY STRINGS AUTO ON OFF)
 
@@ -15,7 +16,7 @@ if (IMVIS_USE_CUDA)
 	set(LANGUAGES_USE_CUDA ON)
 endif ()
 
-include(${CMAKE_SOURCE_DIR}/cmake/All.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/All.cmake)
 
 # Detect GLFW platform buildability (handles headless Linux CI without libxrandr-dev / wayland-scanner)
 set(_imvis_has_glfw OFF)

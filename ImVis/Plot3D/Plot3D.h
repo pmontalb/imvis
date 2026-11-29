@@ -29,6 +29,7 @@ namespace ImVis
 		bool showGrid = true;
 		bool showAxisBox = true;
 		bool showColorbar = true;
+		bool enableDataCursor = true;
 		int msaaSamples = 4;
 	};
 
@@ -103,6 +104,38 @@ namespace ImVis
 		float lineWidth = 1.8f;
 		LinePattern pattern = LinePattern::Solid;
 		bool dashedNegative = false; // Matplotlib convention: negative levels dashed, positive solid
+	};
+
+	struct WaterfallOptions
+	{
+		RangeD domainX { -1.0, 1.0 };
+		RangeD domainY { -1.0, 1.0 };
+		std::optional<RangeD> zRange {};
+		std::size_t rowStride = 2;
+		float fillAlpha = 0.55f;
+		float lineWidth = 1.6f;
+	};
+
+	struct Bar3Options
+	{
+		RangeD domainX { 0.0, 1.0 };
+		RangeD domainY { 0.0, 1.0 };
+		double baseZ = 0.0;
+		float barWidth = 0.72f;
+		bool colorByHeight = true;
+	};
+
+	struct Streamline3DOptions
+	{
+		RangeD domainX { -1.0, 1.0 };
+		RangeD domainY { -1.0, 1.0 };
+		RangeD domainZ { -1.0, 1.0 };
+		std::size_t seedGridX = 4;
+		std::size_t seedGridY = 4;
+		std::size_t seedGridZ = 3;
+		int maxSteps = 80;
+		double stepSize = 0.05;
+		float lineWidth = 1.8f;
 	};
 
 	class Axes3D
@@ -470,6 +503,171 @@ namespace ImVis
 			SubmitQuiver3D(origins, dirs, opts);
 		}
 
+		// ---- MATLAB waterfall(Z): 3D Ribbon / Curtain Plot ----
+		template<Data::Data2D GridT>
+		void Waterfall(const GridT& grid, const WaterfallOptions& opts = {})
+		{
+			const auto g = Data::ToGrid2D(grid);
+			if (g.Empty() || !g.IsHost() || g.rows < 2 || g.cols < 2)
+			{
+				return;
+			}
+			std::vector<float> packed(g.rows * g.cols);
+			double minZ = std::numeric_limits<double>::max();
+			double maxZ = std::numeric_limits<double>::lowest();
+			for (std::size_t r = 0; r < g.rows; ++r)
+			{
+				for (std::size_t c = 0; c < g.cols; ++c)
+				{
+					const double v = static_cast<double>(g.AtHost(r, c));
+					packed[(r * g.cols) + c] = static_cast<float>(v);
+					minZ = std::min(minZ, v);
+					maxZ = std::max(maxZ, v);
+				}
+			}
+			if (!_hasExplicitXLim) { _xLim = opts.domainX; }
+			if (!_hasExplicitYLim) { _yLim = opts.domainY; }
+			if (!_hasExplicitZLim)
+			{
+				_zLim = opts.zRange.has_value() ? *opts.zRange : RangeD { minZ, maxZ };
+			}
+			SubmitWaterfall(std::move(packed), g.rows, g.cols, opts);
+		}
+
+		// ---- MATLAB bar3(Z): 3D Extruded Bar Chart ----
+		template<Data::Data2D GridT>
+		void Bar3(const GridT& grid, const Bar3Options& opts = {})
+		{
+			const auto g = Data::ToGrid2D(grid);
+			if (g.Empty() || !g.IsHost())
+			{
+				return;
+			}
+			std::vector<float> packed(g.rows * g.cols);
+			double minZ = opts.baseZ;
+			double maxZ = opts.baseZ;
+			for (std::size_t r = 0; r < g.rows; ++r)
+			{
+				for (std::size_t c = 0; c < g.cols; ++c)
+				{
+					const double v = static_cast<double>(g.AtHost(r, c));
+					packed[(r * g.cols) + c] = static_cast<float>(v);
+					minZ = std::min(minZ, v);
+					maxZ = std::max(maxZ, v);
+				}
+			}
+			if (!_hasExplicitXLim) { _xLim = { 0.0, static_cast<double>(g.cols) }; }
+			if (!_hasExplicitYLim) { _yLim = { 0.0, static_cast<double>(g.rows) }; }
+			if (!_hasExplicitZLim) { _zLim = { minZ, maxZ > minZ ? maxZ : minZ + 1.0 }; }
+			SubmitBar3(std::move(packed), g.rows, g.cols, opts);
+		}
+
+		// ---- MATLAB streamline(X,Y,Z,U,V,W): 3D RK4 Streamlines ----
+		template<Data::Data3D VolUT, Data::Data3D VolVT, Data::Data3D VolWT>
+		void Streamline3D(const VolUT& uVol, const VolVT& vVol, const VolWT& wVol, const Streamline3DOptions& opts = {})
+		{
+			const auto u = Data::ToVolume3D(uVol);
+			const auto v = Data::ToVolume3D(vVol);
+			const auto w = Data::ToVolume3D(wVol);
+			if (u.Empty() || v.Empty() || w.Empty() || !u.IsHost() || !v.IsHost() || !w.IsHost())
+			{
+				return;
+			}
+			if (u.rows < 2 || u.cols < 2 || u.slices < 2 || u.rows != v.rows || u.cols != v.cols || u.slices != v.slices || u.rows != w.rows || u.cols != w.cols || u.slices != w.slices)
+			{
+				return;
+			}
+			if (!_hasExplicitXLim) { _xLim = opts.domainX; }
+			if (!_hasExplicitYLim) { _yLim = opts.domainY; }
+			if (!_hasExplicitZLim) { _zLim = opts.domainZ; }
+
+			const auto sample = [&](const double x, const double y, const double z, Vec3& outVel) noexcept -> bool
+			{
+				const double fx = (x - opts.domainX.min) / opts.domainX.Span();
+				const double fy = (y - opts.domainY.min) / opts.domainY.Span();
+				const double fz = (z - opts.domainZ.min) / opts.domainZ.Span();
+				if (fx < 0.0 || fx > 1.0 || fy < 0.0 || fy > 1.0 || fz < 0.0 || fz > 1.0)
+				{
+					return false;
+				}
+				const double cx = fx * static_cast<double>(u.cols - 1);
+				const double cy = fy * static_cast<double>(u.rows - 1);
+				const double cz = fz * static_cast<double>(u.slices - 1);
+				const auto c0 = std::min(static_cast<std::size_t>(cx), u.cols - 2);
+				const auto r0 = std::min(static_cast<std::size_t>(cy), u.rows - 2);
+				const auto s0 = std::min(static_cast<std::size_t>(cz), u.slices - 2);
+				const double tx = cx - static_cast<double>(c0);
+				const double ty = cy - static_cast<double>(r0);
+				const double tz = cz - static_cast<double>(s0);
+				const auto trilerp = [&](const auto& vol) noexcept -> double
+				{
+					const double v000 = static_cast<double>(vol.AtHost(r0, c0, s0));
+					const double v100 = static_cast<double>(vol.AtHost(r0, c0 + 1, s0));
+					const double v010 = static_cast<double>(vol.AtHost(r0 + 1, c0, s0));
+					const double v110 = static_cast<double>(vol.AtHost(r0 + 1, c0 + 1, s0));
+					const double v001 = static_cast<double>(vol.AtHost(r0, c0, s0 + 1));
+					const double v101 = static_cast<double>(vol.AtHost(r0, c0 + 1, s0 + 1));
+					const double v011 = static_cast<double>(vol.AtHost(r0 + 1, c0, s0 + 1));
+					const double v111 = static_cast<double>(vol.AtHost(r0 + 1, c0 + 1, s0 + 1));
+					const double c00 = v000 + ((v100 - v000) * tx);
+					const double c10 = v010 + ((v110 - v010) * tx);
+					const double c01 = v001 + ((v101 - v001) * tx);
+					const double c11 = v011 + ((v111 - v011) * tx);
+					const double c0v = c00 + ((c10 - c00) * ty);
+					const double c1v = c01 + ((c11 - c01) * ty);
+					return c0v + ((c1v - c0v) * tz);
+				};
+				outVel = { static_cast<float>(trilerp(u)), static_cast<float>(trilerp(v)), static_cast<float>(trilerp(w)) };
+				return true;
+			};
+
+			const std::size_t nx = std::max<std::size_t>(1, opts.seedGridX);
+			const std::size_t ny = std::max<std::size_t>(1, opts.seedGridY);
+			const std::size_t nz = std::max<std::size_t>(1, opts.seedGridZ);
+			for (std::size_t iz = 0; iz < nz; ++iz)
+			{
+				const double fz = (static_cast<double>(iz) + 0.5) / static_cast<double>(nz);
+				const double z0 = opts.domainZ.min + (opts.domainZ.Span() * fz);
+				for (std::size_t iy = 0; iy < ny; ++iy)
+				{
+					const double fy = (static_cast<double>(iy) + 0.5) / static_cast<double>(ny);
+					const double y0 = opts.domainY.min + (opts.domainY.Span() * fy);
+					for (std::size_t ix = 0; ix < nx; ++ix)
+					{
+						const double fx = (static_cast<double>(ix) + 0.5) / static_cast<double>(nx);
+						const double x0 = opts.domainX.min + (opts.domainX.Span() * fx);
+
+						std::vector<Vec3> pts;
+						pts.reserve(static_cast<std::size_t>(opts.maxSteps) + 1U);
+						double px = x0;
+						double py = y0;
+						double pz = z0;
+						pts.push_back({ static_cast<float>(px), static_cast<float>(py), static_cast<float>(pz) });
+						for (int step = 0; step < opts.maxSteps; ++step)
+						{
+							Vec3 k1 {};
+							if (!sample(px, py, pz, k1)) { break; }
+							const float mag1 = k1.Length();
+							if (mag1 < 1e-5f) { break; }
+							const double h = opts.stepSize;
+							Vec3 k2 {}, k3 {}, k4 {};
+							if (!sample(px + (0.5 * h * static_cast<double>(k1.x)), py + (0.5 * h * static_cast<double>(k1.y)), pz + (0.5 * h * static_cast<double>(k1.z)), k2)) { break; }
+							if (!sample(px + (0.5 * h * static_cast<double>(k2.x)), py + (0.5 * h * static_cast<double>(k2.y)), pz + (0.5 * h * static_cast<double>(k2.z)), k3)) { break; }
+							if (!sample(px + (h * static_cast<double>(k3.x)), py + (h * static_cast<double>(k3.y)), pz + (h * static_cast<double>(k3.z)), k4)) { break; }
+							px += (h / 6.0) * static_cast<double>(k1.x + (2.0f * k2.x) + (2.0f * k3.x) + k4.x);
+							py += (h / 6.0) * static_cast<double>(k1.y + (2.0f * k2.y) + (2.0f * k3.y) + k4.y);
+							pz += (h / 6.0) * static_cast<double>(k1.z + (2.0f * k2.z) + (2.0f * k3.z) + k4.z);
+							pts.push_back({ static_cast<float>(px), static_cast<float>(py), static_cast<float>(pz) });
+						}
+						if (pts.size() >= 2)
+						{
+							SubmitCurve3D(std::move(pts), { .lineWidth = opts.lineWidth });
+						}
+					}
+				}
+			}
+		}
+
 	private:
 		friend class Plot3DScope;
 
@@ -555,6 +753,22 @@ namespace ImVis
 			VolShowOptions opts {};
 		};
 
+		struct WaterfallCmd
+		{
+			std::vector<float> values {};
+			std::size_t rows = 0;
+			std::size_t cols = 0;
+			WaterfallOptions opts {};
+		};
+
+		struct Bar3Cmd
+		{
+			std::vector<float> values {};
+			std::size_t rows = 0;
+			std::size_t cols = 0;
+			Bar3Options opts {};
+		};
+
 		std::string _title {};
 		std::string _xLabel = "X";
 		std::string _yLabel = "Y";
@@ -575,6 +789,8 @@ namespace ImVis
 		std::vector<Slice3DCmd> _slices3 {};
 		std::vector<Slice3DGpuCmd> _slices3Gpu {};
 		std::vector<VolShowCmd> _volShows {};
+		std::vector<WaterfallCmd> _waterfalls {};
+		std::vector<Bar3Cmd> _bars3 {};
 
 		void SubmitSurfGlZeroCopy(std::uint32_t glBufferId, std::size_t rows, std::size_t cols, std::size_t rowStride, std::size_t colStride, bool isFp64, const SurfOptions& opts);
 		void SubmitSurfHostFloat(std::vector<float> hostFloats, std::size_t rows, std::size_t cols, const SurfOptions& opts);
@@ -586,6 +802,8 @@ namespace ImVis
 		void SubmitSlice3DGpu(std::uint32_t glBufferId, std::size_t rows, std::size_t cols, std::size_t slices, std::size_t strideRow, std::size_t strideCol, std::size_t strideSlice, bool isFp64, RangeD valueRange, const Slice3DOptions& opts);
 		void SubmitVolShowGpu(std::uint32_t glBufferId, std::size_t rows, std::size_t cols, std::size_t slices, std::size_t strideRow, std::size_t strideCol, std::size_t strideSlice, bool isFp64, RangeD valueRange, const VolShowOptions& opts);
 		void SubmitVolShowHost(std::vector<float> hostFloats, std::size_t rows, std::size_t cols, std::size_t slices, RangeD valueRange, const VolShowOptions& opts);
+		void SubmitWaterfall(std::vector<float> values, std::size_t rows, std::size_t cols, const WaterfallOptions& opts);
+		void SubmitBar3(std::vector<float> values, std::size_t rows, std::size_t cols, const Bar3Options& opts);
 	};
 
 	class [[nodiscard]] Plot3DScope

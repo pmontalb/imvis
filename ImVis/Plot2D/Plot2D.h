@@ -61,6 +61,8 @@ namespace ImVis
 		bool linkAllY = false;
 		bool shareItems = false;
 		bool noLegend = false;
+		std::span<float> rowRatios {};
+		std::span<float> colRatios {};
 	};
 
 	using ContourOptions = Detail2D::ContourOptions;
@@ -80,9 +82,15 @@ namespace ImVis
 		Axes2D& XLabel(std::string_view label) IMVIS_LIFETIMEBOUND;
 		Axes2D& YLabel(std::string_view label) IMVIS_LIFETIMEBOUND;
 		Axes2D& Y2Label(std::string_view label) IMVIS_LIFETIMEBOUND;
+		Axes2D& XScale(AxisScale scale) noexcept IMVIS_LIFETIMEBOUND;
+		Axes2D& YScale(AxisScale scale) noexcept IMVIS_LIFETIMEBOUND;
+		Axes2D& Y2Scale(AxisScale scale) noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& XLim(double minVal, double maxVal, bool always = false) noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& YLim(double minVal, double maxVal, bool always = false) noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& Y2Lim(double minVal, double maxVal, bool always = false) noexcept IMVIS_LIFETIMEBOUND;
+		Axes2D& LinkX(RangeD& sharedRange) noexcept IMVIS_LIFETIMEBOUND;
+		Axes2D& LinkY(RangeD& sharedRange) noexcept IMVIS_LIFETIMEBOUND;
+		Axes2D& LinkY2(RangeD& sharedRange) noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& UseY1() noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& UseY2() noexcept IMVIS_LIFETIMEBOUND;
 		Axes2D& XTicks(std::span<const double> positions, std::span<const std::string_view> labels = {}) IMVIS_LIFETIMEBOUND;
@@ -834,7 +842,7 @@ namespace ImVis
 			Detail2D::DrawStreamplotImPlot(up.data(), vp.data(), ug.rows, ug.cols, ug.cols, 1, opts);
 		}
 
-		// ---- Polar Plot ----
+		// ---- Polar Plots (Line, Scatter, Rose Histogram) ----
 		template<Data::Data1D ThetaT, Data::Data1D RadiusT>
 		void PolarPlot(const ThetaT& theta, const RadiusT& radius, const LineSpec& spec = {})
 		{
@@ -856,6 +864,122 @@ namespace ImVis
 			Plot(xs, ys, spec);
 		}
 
+		template<Data::Data1D ThetaT, Data::Data1D RadiusT>
+		void PolarScatter(const ThetaT& theta, const RadiusT& radius, LineSpec spec = {})
+		{
+			spec.pattern = LinePattern::None;
+			if (spec.marker == MarkerStyle::None)
+			{
+				spec.marker = MarkerStyle::Circle;
+			}
+			PolarPlot(theta, radius, spec);
+		}
+
+		template<Data::Data1D ThetaT>
+		void PolarHistogram(const ThetaT& theta, const int numBins = 18, const LineSpec& spec = {})
+		{
+			const auto tv = Data::ToSeries1D(theta);
+			if (tv.Empty() || !tv.IsHost() || numBins < 3)
+			{
+				return;
+			}
+			std::vector<double> angles(tv.count);
+			for (std::size_t i = 0; i < tv.count; ++i)
+			{
+				angles[i] = static_cast<double>(tv.AtHost(i));
+			}
+			DrawPolarHistogramImpl(angles, numBins, spec);
+		}
+
+		// ---- Stacked Area (MATLAB area / Matplotlib stackplot) ----
+		template<Data::Data1D XRangeT>
+		void Area(const XRangeT& xData, std::span<const std::span<const double>> ySeries, std::span<const std::string_view> labels = {}, const float alpha = 0.55f)
+		{
+			const auto xv = Data::ToSeries1D(xData);
+			if (xv.Empty() || !xv.IsHost() || ySeries.empty())
+			{
+				return;
+			}
+			std::size_t n = xv.count;
+			for (const auto s : ySeries)
+			{
+				n = std::min(n, s.size());
+			}
+			if (n < 2)
+			{
+				return;
+			}
+			std::vector<double> xd(n);
+			for (std::size_t i = 0; i < n; ++i)
+			{
+				xd[i] = static_cast<double>(xv.AtHost(i));
+			}
+			std::vector<double> prev(n, 0.0);
+			std::vector<double> next(n, 0.0);
+			for (std::size_t k = 0; k < ySeries.size(); ++k)
+			{
+				for (std::size_t i = 0; i < n; ++i)
+				{
+					next[i] = prev[i] + ySeries[k][i];
+				}
+				LineSpec spec {};
+				spec.alpha = alpha;
+				if (k < labels.size())
+				{
+					spec.label = labels[k];
+				}
+				const Color4 col = ResolveColor(spec);
+				const auto lbl = ResolveLabel(spec.label);
+				ImPlotSpec imSpec = BuildImPlotSpec(spec, col);
+				imSpec.FillAlpha = alpha;
+				ImPlot::PlotShaded(lbl.CStr(), xd.data(), prev.data(), next.data(), static_cast<int>(n), imSpec);
+				imSpec.LineColor = ImVec4(col.r, col.g, col.b, 0.95f);
+				ImPlot::PlotLine(lbl.CStr(), xd.data(), next.data(), static_cast<int>(n), imSpec);
+				prev = next;
+			}
+		}
+
+		// ---- Empirical Cumulative Distribution Function (MATLAB ecdf / Matplotlib ecdf) ----
+		template<Data::Data1D RangeT>
+		void Ecdf(const RangeT& samples, const LineSpec& spec = {})
+		{
+			const auto v = Data::ToSeries1D(samples);
+			if (v.Empty() || !v.IsHost())
+			{
+				return;
+			}
+			std::vector<double> sorted(v.count);
+			for (std::size_t i = 0; i < v.count; ++i)
+			{
+				sorted[i] = static_cast<double>(v.AtHost(i));
+			}
+			std::sort(sorted.begin(), sorted.end());
+			std::vector<double> cdf(v.count);
+			const double invN = 1.0 / static_cast<double>(v.count);
+			for (std::size_t i = 0; i < v.count; ++i)
+			{
+				cdf[i] = static_cast<double>(i + 1U) * invN;
+			}
+			Stairs(sorted, cdf, spec);
+		}
+
+		// ---- EventPlot / Spike Raster (Matplotlib eventplot) ----
+		template<Data::Data1D RangeT>
+		void EventPlot(const RangeT& events, const double yCenter = 0.0, const double lineLength = 0.8, const LineSpec& spec = {})
+		{
+			const auto v = Data::ToSeries1D(events);
+			if (v.Empty() || !v.IsHost())
+			{
+				return;
+			}
+			std::vector<double> xs(v.count);
+			for (std::size_t i = 0; i < v.count; ++i)
+			{
+				xs[i] = static_cast<double>(v.AtHost(i));
+			}
+			DrawEventPlotImpl(xs, yCenter, lineLength, spec);
+		}
+
 		// ---- Text & Annotations ----
 		void PlotText(std::string_view text, double x, double y, Vec2 pixelOffset = { 0.0f, 0.0f });
 		void Annotation(double x, double y, Color4 color, Vec2 pixelOffset, std::string_view text);
@@ -867,6 +991,8 @@ namespace ImVis
 		[[nodiscard]] detail::NullTermView ResolveLabel(std::string_view label);
 		[[nodiscard]] static ImPlotSpec BuildImPlotSpec(const LineSpec& spec, Color4 col, ImPlotItemFlags flags = ImPlotItemFlags_None) noexcept;
 		static int ToImPlotMarker(MarkerStyle m) noexcept;
+		void DrawPolarHistogramImpl(std::span<const double> angles, int numBins, const LineSpec& spec);
+		void DrawEventPlotImpl(std::span<const double> events, double yCenter, double lineLength, const LineSpec& spec);
 
 		template<typename TX, typename TY>
 		[[nodiscard]] static std::pair<std::vector<double>, std::vector<double>> CopyToDoublePair(const Data::Series1DView<TX>& xv, const Data::Series1DView<TY>& yv)

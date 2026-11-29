@@ -907,6 +907,16 @@ void main() {
 		_volShows.push_back(std::move(cmd));
 	}
 
+	void Axes3D::SubmitWaterfall(std::vector<float> values, const std::size_t rows, const std::size_t cols, const WaterfallOptions& opts)
+	{
+		_waterfalls.push_back({ std::move(values), rows, cols, opts });
+	}
+
+	void Axes3D::SubmitBar3(std::vector<float> values, const std::size_t rows, const std::size_t cols, const Bar3Options& opts)
+	{
+		_bars3.push_back({ std::move(values), rows, cols, opts });
+	}
+
 	Plot3DScope::Plot3DScope(const std::string_view id, Camera3D& camera, const Plot3DOptions& opts)
 		: _id(id.data(), id.size())
 		, _camera(camera)
@@ -1706,6 +1716,146 @@ void main() {
 			gl.DepthMask(Gpu::GlTrue);
 		}
 
+		// 9. Waterfall (3D Ribbon / Curtain Slices)
+		for (const auto& wf : _axes._waterfalls)
+		{
+			if (wf.rows < 2 || wf.cols < 2 || wf.values.size() < wf.rows * wf.cols)
+			{
+				continue;
+			}
+			const std::size_t stride = std::max<std::size_t>(1, wf.opts.rowStride);
+			const double zSpan = std::abs(_axes._zLim.Span()) > 1e-12 ? _axes._zLim.Span() : 1.0;
+			std::vector<ColoredVertex> fillVerts;
+			std::vector<ColoredVertex> ridgeVerts;
+			for (std::size_t r = 0; r < wf.rows; r += stride)
+			{
+				const float yBox = -1.0f + (2.0f * static_cast<float>(r) / static_cast<float>(wf.rows - 1));
+				for (std::size_t c = 0; c + 1 < wf.cols; ++c)
+				{
+					const float x0 = -1.0f + (2.0f * static_cast<float>(c) / static_cast<float>(wf.cols - 1));
+					const float x1 = -1.0f + (2.0f * static_cast<float>(c + 1) / static_cast<float>(wf.cols - 1));
+					const float t0 = static_cast<float>(std::clamp((static_cast<double>(wf.values[(r * wf.cols) + c]) - _axes._zLim.min) / zSpan, 0.0, 1.0));
+					const float t1 = static_cast<float>(std::clamp((static_cast<double>(wf.values[(r * wf.cols) + c + 1]) - _axes._zLim.min) / zSpan, 0.0, 1.0));
+					const float z0 = -1.0f + (2.0f * t0);
+					const float z1 = -1.0f + (2.0f * t1);
+					const Color4 c0 = SampleColormap(_opts.colormap, t0);
+					const Color4 c1 = SampleColormap(_opts.colormap, t1);
+
+					// Curtain quad from z = -1.0 up to ridge
+					fillVerts.push_back({ x0, yBox, -1.0f, c0.r * 0.55f, c0.g * 0.55f, c0.b * 0.55f, wf.opts.fillAlpha });
+					fillVerts.push_back({ x1, yBox, -1.0f, c1.r * 0.55f, c1.g * 0.55f, c1.b * 0.55f, wf.opts.fillAlpha });
+					fillVerts.push_back({ x1, yBox, z1, c1.r, c1.g, c1.b, wf.opts.fillAlpha });
+					fillVerts.push_back({ x0, yBox, -1.0f, c0.r * 0.55f, c0.g * 0.55f, c0.b * 0.55f, wf.opts.fillAlpha });
+					fillVerts.push_back({ x1, yBox, z1, c1.r, c1.g, c1.b, wf.opts.fillAlpha });
+					fillVerts.push_back({ x0, yBox, z0, c0.r, c0.g, c0.b, wf.opts.fillAlpha });
+
+					// Crisp ridge line
+					ridgeVerts.push_back({ x0, yBox, z0, c0.r, c0.g, c0.b, 1.0f });
+					ridgeVerts.push_back({ x1, yBox, z1, c1.r, c1.g, c1.b, 1.0f });
+				}
+			}
+			state.lineProg.Use();
+			state.lineProg.SetMat4("uViewProj", vp);
+			state.lineVao.Bind();
+			state.lineVbo.Bind();
+			if (!fillVerts.empty())
+			{
+				state.lineVbo.Allocate(fillVerts.size() * sizeof(ColoredVertex), fillVerts.data(), Gpu::GlStreamDraw);
+				gl.EnableVertexAttribArray(0);
+				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
+				gl.EnableVertexAttribArray(1);
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+				gl.VertexAttribPointer(1, 4, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), reinterpret_cast<const void*>(3 * sizeof(float)));
+				gl.PolygonMode(Gpu::GlFrontAndBack, Gpu::GlFill);
+				gl.DrawArrays(Gpu::GlTriangles, 0, static_cast<Gpu::GLsizei>(fillVerts.size()));
+			}
+			if (!ridgeVerts.empty())
+			{
+				state.lineVbo.Allocate(ridgeVerts.size() * sizeof(ColoredVertex), ridgeVerts.data(), Gpu::GlStreamDraw);
+				gl.EnableVertexAttribArray(0);
+				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
+				gl.EnableVertexAttribArray(1);
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+				gl.VertexAttribPointer(1, 4, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), reinterpret_cast<const void*>(3 * sizeof(float)));
+				gl.LineWidth(wf.opts.lineWidth);
+				gl.DrawArrays(Gpu::GlLines, 0, static_cast<Gpu::GLsizei>(ridgeVerts.size()));
+			}
+		}
+
+		// 10. Bar3 (3D Extruded Shaded Bars)
+		for (const auto& b3 : _axes._bars3)
+		{
+			if (b3.rows == 0 || b3.cols == 0 || b3.values.size() < b3.rows * b3.cols)
+			{
+				continue;
+			}
+			const double zSpan = std::abs(_axes._zLim.Span()) > 1e-12 ? _axes._zLim.Span() : 1.0;
+			const float zBaseBox = static_cast<float>(std::clamp((b3.opts.baseZ - _axes._zLim.min) / zSpan, 0.0, 1.0) * 2.0 - 1.0);
+			const float cellW = 2.0f / static_cast<float>(b3.cols);
+			const float cellH = 2.0f / static_cast<float>(b3.rows);
+			const float hw = 0.5f * cellW * std::clamp(b3.opts.barWidth, 0.1f, 0.98f);
+			const float hh = 0.5f * cellH * std::clamp(b3.opts.barWidth, 0.1f, 0.98f);
+
+			std::vector<ColoredVertex> verts;
+			verts.reserve(b3.rows * b3.cols * 36U);
+			const auto pushFace = [&](const Vec3 p0, const Vec3 p1, const Vec3 p2, const Vec3 p3, const Color4 c, const float shade)
+			{
+				const float r = c.r * shade;
+				const float g = c.g * shade;
+				const float b = c.b * shade;
+				verts.push_back({ p0.x, p0.y, p0.z, r, g, b, 1.0f });
+				verts.push_back({ p1.x, p1.y, p1.z, r, g, b, 1.0f });
+				verts.push_back({ p2.x, p2.y, p2.z, r, g, b, 1.0f });
+				verts.push_back({ p0.x, p0.y, p0.z, r, g, b, 1.0f });
+				verts.push_back({ p2.x, p2.y, p2.z, r, g, b, 1.0f });
+				verts.push_back({ p3.x, p3.y, p3.z, r, g, b, 1.0f });
+			};
+
+			for (std::size_t r = 0; r < b3.rows; ++r)
+			{
+				const float cy = -1.0f + ((static_cast<float>(r) + 0.5f) * cellH);
+				for (std::size_t c = 0; c < b3.cols; ++c)
+				{
+					const float cx = -1.0f + ((static_cast<float>(c) + 0.5f) * cellW);
+					const float t = static_cast<float>(std::clamp((static_cast<double>(b3.values[(r * b3.cols) + c]) - _axes._zLim.min) / zSpan, 0.0, 1.0));
+					const float zTop = -1.0f + (2.0f * t);
+					const float zLo = std::min(zBaseBox, zTop);
+					const float zHi = std::max(zBaseBox, zTop);
+					const Color4 col = b3.opts.colorByHeight
+						? SampleColormap(_opts.colormap, t)
+						: GetCycleColor(ActiveTheme().colorCycle, c);
+
+					const float x0 = cx - hw;
+					const float x1 = cx + hw;
+					const float y0 = cy - hh;
+					const float y1 = cy + hh;
+
+					// Top (+Z), Bottom (-Z), +X, -X, +Y, -Y with directional shading
+					pushFace({ x0, y0, zHi }, { x1, y0, zHi }, { x1, y1, zHi }, { x0, y1, zHi }, col, 1.00f);
+					pushFace({ x0, y0, zLo }, { x0, y1, zLo }, { x1, y1, zLo }, { x1, y0, zLo }, col, 0.45f);
+					pushFace({ x1, y0, zLo }, { x1, y1, zLo }, { x1, y1, zHi }, { x1, y0, zHi }, col, 0.82f);
+					pushFace({ x0, y1, zLo }, { x0, y0, zLo }, { x0, y0, zHi }, { x0, y1, zHi }, col, 0.68f);
+					pushFace({ x0, y1, zLo }, { x1, y1, zLo }, { x1, y1, zHi }, { x0, y1, zHi }, col, 0.76f);
+					pushFace({ x1, y0, zLo }, { x0, y0, zLo }, { x0, y0, zHi }, { x1, y0, zHi }, col, 0.62f);
+				}
+			}
+			if (!verts.empty())
+			{
+				state.lineProg.Use();
+				state.lineProg.SetMat4("uViewProj", vp);
+				state.lineVao.Bind();
+				state.lineVbo.Bind();
+				state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
+				gl.EnableVertexAttribArray(0);
+				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
+				gl.EnableVertexAttribArray(1);
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+				gl.VertexAttribPointer(1, 4, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), reinterpret_cast<const void*>(3 * sizeof(float)));
+				gl.PolygonMode(Gpu::GlFrontAndBack, Gpu::GlFill);
+				gl.DrawArrays(Gpu::GlTriangles, 0, static_cast<Gpu::GLsizei>(verts.size()));
+			}
+		}
+
 		gl.Disable(Gpu::GlDepthTest);
 		state.fbo.ResolveAndUnbind();
 
@@ -1758,6 +1908,104 @@ void main() {
 			drawTick({ boxCoord, -1.12f, -1.04f }, _axes._xLim.min + (_axes._xLim.Span() * static_cast<double>(frac)));
 			drawTick({ 1.12f, boxCoord, -1.04f }, _axes._yLim.min + (_axes._yLim.Span() * static_cast<double>(frac)));
 			drawTick({ -1.12f, -1.12f, boxCoord }, _axes._zLim.min + (_axes._zLim.Span() * static_cast<double>(frac)));
+		}
+
+		// ---- Interactive 3D Data Cursor / Hover Picking ----
+		if (_opts.enableDataCursor && ImGui::IsItemHovered() && !ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !ImGui::IsMouseDragging(ImGuiMouseButton_Middle) && !ImGui::IsMouseDragging(ImGuiMouseButton_Right))
+		{
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			bool hasPick = false;
+			float bestDistSq = 18.0f * 18.0f;
+			Vec3 pickedData {};
+			Vec2 pickedScreen {};
+
+			const auto testPoint = [&](const Vec3 dataPt, const Vec3 boxPt) noexcept
+			{
+				Vec2 sc {};
+				if (_camera.ProjectToScreen(boxPt, vpMin, vpSize, sc))
+				{
+					const float dx = sc.x - mouse.x;
+					const float dy = sc.y - mouse.y;
+					const float d2 = (dx * dx) + (dy * dy);
+					if (d2 < bestDistSq)
+					{
+						bestDistSq = d2;
+						pickedData = dataPt;
+						pickedScreen = sc;
+						hasPick = true;
+					}
+				}
+			};
+
+			for (const auto& curve : _axes._curves)
+			{
+				const std::size_t step = std::max<std::size_t>(1, curve.points.size() / 400U);
+				for (std::size_t i = 0; i < curve.points.size(); i += step)
+				{
+					testPoint(curve.points[i], MapToBox(curve.points[i], _axes._xLim, _axes._yLim, _axes._zLim));
+				}
+			}
+			for (const auto& s : _axes._surfs)
+			{
+				if (!s.isGlZeroCopy && s.rows >= 2 && s.cols >= 2 && s.hostFloats.size() >= s.rows * s.cols)
+				{
+					const std::size_t rStep = std::max<std::size_t>(1, s.rows / 24U);
+					const std::size_t cStep = std::max<std::size_t>(1, s.cols / 24U);
+					for (std::size_t r = 0; r < s.rows; r += rStep)
+					{
+						const double fy = static_cast<double>(r) / static_cast<double>(s.rows - 1);
+						const double yVal = s.opts.domainY.min + (s.opts.domainY.Span() * fy);
+						for (std::size_t c = 0; c < s.cols; c += cStep)
+						{
+							const double fx = static_cast<double>(c) / static_cast<double>(s.cols - 1);
+							const double xVal = s.opts.domainX.min + (s.opts.domainX.Span() * fx);
+							const float zVal = s.hostFloats[(r * s.cols) + c];
+							const Vec3 dp { static_cast<float>(xVal), static_cast<float>(yVal), zVal };
+							testPoint(dp, MapToBox(dp, _axes._xLim, _axes._yLim, _axes._zLim));
+						}
+					}
+				}
+			}
+			for (const auto& wf : _axes._waterfalls)
+			{
+				const std::size_t stride = std::max<std::size_t>(1, wf.opts.rowStride);
+				const std::size_t cStep = std::max<std::size_t>(1, wf.cols / 24U);
+				for (std::size_t r = 0; r < wf.rows; r += stride)
+				{
+					const double yVal = wf.opts.domainY.min + (wf.opts.domainY.Span() * static_cast<double>(r) / static_cast<double>(wf.rows - 1));
+					for (std::size_t c = 0; c < wf.cols; c += cStep)
+					{
+						const double xVal = wf.opts.domainX.min + (wf.opts.domainX.Span() * static_cast<double>(c) / static_cast<double>(wf.cols - 1));
+						const Vec3 dp { static_cast<float>(xVal), static_cast<float>(yVal), wf.values[(r * wf.cols) + c] };
+						testPoint(dp, MapToBox(dp, _axes._xLim, _axes._yLim, _axes._zLim));
+					}
+				}
+			}
+			for (const auto& b3 : _axes._bars3)
+			{
+				for (std::size_t r = 0; r < b3.rows; ++r)
+				{
+					for (std::size_t c = 0; c < b3.cols; ++c)
+					{
+						const Vec3 dp { static_cast<float>(c) + 0.5f, static_cast<float>(r) + 0.5f, b3.values[(r * b3.cols) + c] };
+						testPoint(dp, MapToBox(dp, _axes._xLim, _axes._yLim, _axes._zLim));
+					}
+				}
+			}
+
+			if (hasPick)
+			{
+				dl->AddCircle(ImVec2(pickedScreen.x, pickedScreen.y), 5.5f, Color4::Yellow().ToU32(), 16, 2.0f);
+				std::array<char, 96> tip {};
+				std::snprintf(tip.data(), tip.size(), "X: %.3g  Y: %.3g  Z: %.3g",
+							  static_cast<double>(pickedData.x), static_cast<double>(pickedData.y), static_cast<double>(pickedData.z));
+				const ImVec2 txtSz = ImGui::CalcTextSize(tip.data());
+				const ImVec2 boxMin(pickedScreen.x + 10.0f, pickedScreen.y - txtSz.y - 10.0f);
+				const ImVec2 boxMax(boxMin.x + txtSz.x + 10.0f, boxMin.y + txtSz.y + 6.0f);
+				dl->AddRectFilled(boxMin, boxMax, Color4::Black(0.82f).ToU32(), 4.0f);
+				dl->AddRect(boxMin, boxMax, Color4::Yellow(0.9f).ToU32(), 4.0f);
+				dl->AddText(ImVec2(boxMin.x + 5.0f, boxMin.y + 3.0f), Color4::White().ToU32(), tip.data());
+			}
 		}
 
 		if (_opts.showColorbar)

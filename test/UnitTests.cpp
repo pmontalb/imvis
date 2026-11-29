@@ -1,6 +1,7 @@
 #include "ImVis/Core/Colormaps.h"
 #include "ImVis/Core/Export.h"
 #include "ImVis/Core/FormatSpec.h"
+#include "ImVis/Core/TexMath.h"
 #include "ImVis/Core/Types.h"
 #include "ImVis/Cuda/GlCudaBuffer.h"
 #include "ImVis/Data/Adapters.h"
@@ -316,4 +317,40 @@ TEST(Volume3DAdapterTest, MemoryLocationAndConceptChecks)
 	const auto view = ImVis::Data::ToVolume3D(emptyVol);
 	EXPECT_TRUE(view.Empty());
 #endif
+}
+
+TEST(TexMathTest, ConvertsGreekSymbolsAndScripts)
+{
+	EXPECT_EQ(ImVis::FormatTex("\\alpha + \\beta = \\pi"), "\xCE\xB1 + \xCE\xB2 = \xCF\x80");
+	EXPECT_EQ(ImVis::FormatTex("x^2 + u_{0} \\le \\infty"), "x\xC2\xB2 + u\xE2\x82\x80 \xE2\x89\xA4 \xE2\x88\x9E");
+	EXPECT_EQ(ImVis::FormatTex("90\\deg \\pm 1"), "90\xC2\xB0 \xC2\xB1 1");
+}
+
+TEST(ExportSvgTest, GeneratesValidSvgDocument)
+{
+	const std::array<double, 4> xs { 0.0, 1.0, 2.0, 3.0 };
+	const std::array<double, 4> ys { 0.0, 1.5, 0.5, 2.0 };
+	ImVis::SvgPlot2D svg(640, 400);
+	svg.Title("Wave \\alpha^2 < 1").XLabel("x").YLabel("y").Plot(xs, ys, "--C0", { .label = "u(x)" });
+	const std::string xml = svg.ToSvgString();
+	EXPECT_NE(xml.find("<svg "), std::string::npos);
+	EXPECT_NE(xml.find("stroke-dasharray=\"8,5\""), std::string::npos);
+	EXPECT_NE(xml.find("&lt; 1"), std::string::npos);
+	EXPECT_NE(xml.find("</svg>"), std::string::npos);
+
+	const std::filesystem::path outPath = std::filesystem::temp_directory_path() / "imvis_unit_test_export.svg";
+	ASSERT_TRUE(svg.Save(outPath));
+	EXPECT_GT(std::filesystem::file_size(outPath), 200U);
+	std::filesystem::remove(outPath);
+}
+
+TEST(ZeroCopyPolicyTest, StoresAndRestoresGlobalPolicy)
+{
+	const auto prev = ImVis::GlobalZeroCopyPolicy();
+	ImVis::SetZeroCopyPolicy(ImVis::ZeroCopyPolicy::WarnOnD2D);
+	EXPECT_EQ(ImVis::GlobalZeroCopyPolicy(), ImVis::ZeroCopyPolicy::WarnOnD2D);
+	ImVis::SetZeroCopyPolicy(ImVis::ZeroCopyPolicy::StrictAssert);
+	EXPECT_EQ(ImVis::GlobalZeroCopyPolicy(), ImVis::ZeroCopyPolicy::StrictAssert);
+	ImVis::SetZeroCopyPolicy(prev);
+	EXPECT_EQ(ImVis::GlobalZeroCopyPolicy(), prev);
 }

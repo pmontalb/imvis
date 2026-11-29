@@ -1,8 +1,8 @@
 find_package(OpenGL REQUIRED)
 
 # Third-party Dear ImGui + ImPlot compiled without strict project warnings
-set(_imgui_dir "${CMAKE_SOURCE_DIR}/submodules/imgui")
-set(_implot_dir "${CMAKE_SOURCE_DIR}/submodules/implot")
+set(_imgui_dir "${PROJECT_SOURCE_DIR}/submodules/imgui")
+set(_implot_dir "${PROJECT_SOURCE_DIR}/submodules/implot")
 
 set(_third_party_sources
 	"${_imgui_dir}/imgui.cpp"
@@ -37,6 +37,7 @@ set(_imvis_sources
 	Core/App.cpp
 	Core/Colormaps.cpp
 	Core/Export.cpp
+	Core/TexMath.cpp
 	Core/Theme.cpp
 	Gpu/GlLoader.cpp
 	Gpu/GlObjects.cpp
@@ -73,10 +74,54 @@ create_static_library(
 	NAME ImVis
 	SOURCES ${_imvis_sources}
 	PUBLIC_INCLUDE_DIRECTORIES
-		"${CMAKE_SOURCE_DIR}"
-		"${CMAKE_CURRENT_SOURCE_DIR}"
+		$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+		$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+		$<INSTALL_INTERFACE:include>
 	PUBLIC_COMPILE_DEFINITIONS
 		${_imvis_public_defs}
 	DEPENDENCIES
 		${_imvis_deps}
 )
+
+add_library(ImVis::ImVis ALIAS ImVis)
+
+if (IMVIS_INSTALL)
+	include(GNUInstallDirs)
+	include(CMakePackageConfigHelpers)
+
+	install(TARGETS ImVis ImVisThirdParty
+		EXPORT ImVisTargets
+		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	)
+
+	install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/"
+		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/ImVis"
+		FILES_MATCHING PATTERN "*.h"
+	)
+
+	install(EXPORT ImVisTargets
+		FILE ImVisTargets.cmake
+		NAMESPACE ImVis::
+		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ImVis"
+	)
+
+	configure_package_config_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/ImVisConfig.cmake.in"
+		"${CMAKE_CURRENT_BINARY_DIR}/ImVisConfig.cmake"
+		INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ImVis"
+	)
+
+	write_basic_package_version_file(
+		"${CMAKE_CURRENT_BINARY_DIR}/ImVisConfigVersion.cmake"
+		VERSION ${PROJECT_VERSION}
+		COMPATIBILITY SameMajorVersion
+	)
+
+	install(FILES
+		"${CMAKE_CURRENT_BINARY_DIR}/ImVisConfig.cmake"
+		"${CMAKE_CURRENT_BINARY_DIR}/ImVisConfigVersion.cmake"
+		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/ImVis"
+	)
+endif ()

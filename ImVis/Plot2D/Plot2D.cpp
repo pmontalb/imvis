@@ -1,5 +1,26 @@
 #include "ImVis/Plot2D/Plot2D.h"
+#include "IgnoreWarning.h"
 
+__START_IGNORING_WARNINGS__
+#if defined(__clang__)
+	__IGNORE_WARNING__("-Weverything")
+#elif defined(_MSC_VER)
+	__IGNORE_WARNING__(4100)
+	__IGNORE_WARNING__(4244)
+	__IGNORE_WARNING__(4267)
+#else
+	__IGNORE_WARNING__("-Wconversion")
+	__IGNORE_WARNING__("-Wsign-conversion")
+	__IGNORE_WARNING__("-Wold-style-cast")
+	__IGNORE_WARNING__("-Wshadow")
+	__IGNORE_WARNING__("-Wdouble-promotion")
+	__IGNORE_WARNING__("-Wfloat-equal")
+	__IGNORE_WARNING__("-Wuseless-cast")
+#endif
+#include <implot_internal.h>
+__STOP_IGNORING_WARNINGS__
+
+#include <cmath>
 #include <string>
 
 namespace ImVis
@@ -69,6 +90,24 @@ namespace ImVis
 		return *this;
 	}
 
+	Axes2D& Axes2D::XScale(const AxisScale scale) noexcept
+	{
+		ImPlot::SetupAxisScale(ImAxis_X1, ToImPlotScale(scale));
+		return *this;
+	}
+
+	Axes2D& Axes2D::YScale(const AxisScale scale) noexcept
+	{
+		ImPlot::SetupAxisScale(ImAxis_Y1, ToImPlotScale(scale));
+		return *this;
+	}
+
+	Axes2D& Axes2D::Y2Scale(const AxisScale scale) noexcept
+	{
+		ImPlot::SetupAxisScale(ImAxis_Y2, ToImPlotScale(scale));
+		return *this;
+	}
+
 	Axes2D& Axes2D::XLim(const double minVal, const double maxVal, const bool always) noexcept
 	{
 		ImPlot::SetupAxisLimits(ImAxis_X1, minVal, maxVal, always ? ImPlotCond_Always : ImPlotCond_Once);
@@ -84,6 +123,24 @@ namespace ImVis
 	Axes2D& Axes2D::Y2Lim(const double minVal, const double maxVal, const bool always) noexcept
 	{
 		ImPlot::SetupAxisLimits(ImAxis_Y2, minVal, maxVal, always ? ImPlotCond_Always : ImPlotCond_Once);
+		return *this;
+	}
+
+	Axes2D& Axes2D::LinkX(RangeD& sharedRange) noexcept
+	{
+		ImPlot::SetupAxisLinks(ImAxis_X1, &sharedRange.min, &sharedRange.max);
+		return *this;
+	}
+
+	Axes2D& Axes2D::LinkY(RangeD& sharedRange) noexcept
+	{
+		ImPlot::SetupAxisLinks(ImAxis_Y1, &sharedRange.min, &sharedRange.max);
+		return *this;
+	}
+
+	Axes2D& Axes2D::LinkY2(RangeD& sharedRange) noexcept
+	{
+		ImPlot::SetupAxisLinks(ImAxis_Y2, &sharedRange.min, &sharedRange.max);
 		return *this;
 	}
 
@@ -201,6 +258,101 @@ namespace ImVis
 	void Axes2D::PolarGrid(const double maxRadius, const int radialRings, const int angleStepDeg)
 	{
 		Detail2D::DrawPolarGridImPlot(maxRadius, radialRings, angleStepDeg);
+	}
+
+	void Axes2D::DrawPolarHistogramImpl(const std::span<const double> angles, const int numBins, const LineSpec& spec)
+	{
+		constexpr double kTwoPi = 6.28318530717958647692;
+		std::vector<std::size_t> counts(static_cast<std::size_t>(numBins), 0U);
+		std::size_t maxCount = 0;
+		for (const double raw : angles)
+		{
+			double a = std::fmod(raw, kTwoPi);
+			if (a < 0.0) { a += kTwoPi; }
+			const auto bin = std::min(static_cast<std::size_t>(a / kTwoPi * static_cast<double>(numBins)), counts.size() - 1U);
+			counts[bin] += 1U;
+			maxCount = std::max(maxCount, counts[bin]);
+		}
+		if (maxCount == 0)
+		{
+			return;
+		}
+		const Color4 col = ResolveColor(spec);
+		const ImU32 fillU32 = col.WithAlpha(spec.alpha > 0.99f ? 0.55f : spec.alpha).ToU32();
+		const ImU32 edgeU32 = col.WithAlpha(0.95f).ToU32();
+		const double dTheta = kTwoPi / static_cast<double>(numBins);
+		const double invMax = 1.0 / static_cast<double>(maxCount);
+
+		const auto lbl = ResolveLabel(spec.label);
+		const ImPlotSpec imSpec = BuildImPlotSpec(spec, col);
+		if (ImPlot::BeginItem(lbl.CStr(), imSpec))
+		{
+			if (ImPlot::FitThisFrame())
+			{
+				ImPlot::FitPoint(ImPlotPoint(-1.05, -1.05));
+				ImPlot::FitPoint(ImPlotPoint(1.05, 1.05));
+			}
+			ImDrawList* dl = ImPlot::GetPlotDrawList();
+			ImPlot::PushPlotClipRect();
+			const ImVec2 center = ImPlot::PlotToPixels(0.0, 0.0);
+			constexpr int kArcSteps = 8;
+			std::vector<ImVec2> poly;
+			poly.reserve(static_cast<std::size_t>(kArcSteps) + 2U);
+			for (std::size_t b = 0; b < counts.size(); ++b)
+			{
+				if (counts[b] == 0)
+				{
+					continue;
+				}
+				const double r = static_cast<double>(counts[b]) * invMax;
+				const double th0 = static_cast<double>(b) * dTheta;
+				const double th1 = th0 + dTheta;
+				poly.clear();
+				poly.push_back(center);
+				for (int s = 0; s <= kArcSteps; ++s)
+				{
+					const double th = th0 + ((th1 - th0) * static_cast<double>(s) / static_cast<double>(kArcSteps));
+					poly.push_back(ImPlot::PlotToPixels(r * std::cos(th), r * std::sin(th)));
+				}
+				dl->AddConvexPolyFilled(poly.data(), static_cast<int>(poly.size()), fillU32);
+				dl->AddPolyline(poly.data(), static_cast<int>(poly.size()), edgeU32, ImDrawFlags_Closed, spec.lineWidth);
+			}
+			ImPlot::PopPlotClipRect();
+			ImPlot::EndItem();
+		}
+	}
+
+	void Axes2D::DrawEventPlotImpl(const std::span<const double> events, const double yCenter, const double lineLength, const LineSpec& spec)
+	{
+		if (events.empty())
+		{
+			return;
+		}
+		const Color4 col = ResolveColor(spec);
+		const ImU32 colU32 = col.WithAlpha(col.a * spec.alpha).ToU32();
+		const double y0 = yCenter - (0.5 * lineLength);
+		const double y1 = yCenter + (0.5 * lineLength);
+		const auto lbl = ResolveLabel(spec.label);
+		const ImPlotSpec imSpec = BuildImPlotSpec(spec, col);
+		if (ImPlot::BeginItem(lbl.CStr(), imSpec))
+		{
+			if (ImPlot::FitThisFrame())
+			{
+				const auto [mn, mx] = std::minmax_element(events.begin(), events.end());
+				ImPlot::FitPoint(ImPlotPoint(*mn, y0));
+				ImPlot::FitPoint(ImPlotPoint(*mx, y1));
+			}
+			ImDrawList* dl = ImPlot::GetPlotDrawList();
+			ImPlot::PushPlotClipRect();
+			for (const double x : events)
+			{
+				const ImVec2 p0 = ImPlot::PlotToPixels(x, y0);
+				const ImVec2 p1 = ImPlot::PlotToPixels(x, y1);
+				dl->AddLine(p0, p1, colU32, spec.lineWidth);
+			}
+			ImPlot::PopPlotClipRect();
+			ImPlot::EndItem();
+		}
 	}
 
 	bool Axes2D::DragPoint(const int id, double& x, double& y, const Color4 color, const float size)
@@ -389,7 +541,9 @@ namespace ImVis
 		if (opts.shareItems) { flags |= ImPlotSubplotFlags_ShareItems; }
 		if (opts.noLegend) { flags |= ImPlotSubplotFlags_NoLegend; }
 
-		_open = ImPlot::BeginSubplots(detail::NullTermView(title).CStr(), rows, cols, ImVec2(opts.size.x, opts.size.y), flags);
+		float* rowRatiosPtr = (static_cast<int>(opts.rowRatios.size()) >= rows) ? opts.rowRatios.data() : nullptr;
+		float* colRatiosPtr = (static_cast<int>(opts.colRatios.size()) >= cols) ? opts.colRatios.data() : nullptr;
+		_open = ImPlot::BeginSubplots(detail::NullTermView(title).CStr(), rows, cols, ImVec2(opts.size.x, opts.size.y), flags, rowRatiosPtr, colRatiosPtr);
 	}
 
 	SubplotsScope::~SubplotsScope() noexcept

@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(OpenGL)
+if (@IMVIS_USE_CUDA@)
+	find_dependency(CUDAToolkit)
+endif ()
+
+include("${CMAKE_CURRENT_LIST_DIR}/ImVisTargets.cmake")
+check_required_components(ImVis)

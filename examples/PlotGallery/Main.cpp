@@ -316,6 +316,43 @@ int main()
 	ImVis::Camera3D camVolShow = ImVis::Camera3D::View(-38.0f, 26.0f, 3.2f);
 	ImVis::Camera3D camIso = ImVis::Camera3D::View(-40.0f, 24.0f, 3.1f);
 	ImVis::Camera3D camContour3 = ImVis::Camera3D::View(-37.5f, 32.0f, 3.3f);
+	ImVis::Camera3D camWaterfall = ImVis::Camera3D::View(-35.0f, 26.0f, 3.3f);
+	ImVis::Camera3D camBar3 = ImVis::Camera3D::View(-42.0f, 28.0f, 3.3f);
+
+	// Data for Tab 6 (Area, ECDF, PolarHistogram, EventPlot, Bar3)
+	std::vector<double> areaX(40), areaA(40), areaB(40), areaC(40);
+	for (std::size_t i = 0; i < 40; ++i)
+	{
+		areaX[i] = static_cast<double>(i) * 0.25;
+		areaA[i] = 1.2 + (0.6 * std::sin(areaX[i] * 0.6));
+		areaB[i] = 0.9 + (0.4 * std::cos(areaX[i] * 0.9));
+		areaC[i] = 0.7 + (0.3 * std::sin(areaX[i] * 1.3 + 1.0));
+	}
+	std::vector<double> roseAngles;
+	roseAngles.reserve(600);
+	for (int i = 0; i < 600; ++i)
+	{
+		const double u = static_cast<double>(i) / 600.0;
+		roseAngles.push_back((u * 2.0 * kPi) + (0.45 * std::sin(4.0 * kPi * u)));
+	}
+	std::vector<double> eventsCh1, eventsCh2, eventsCh3;
+	for (int i = 0; i < 36; ++i)
+	{
+		const double t = static_cast<double>(i) * 0.28 + (0.09 * std::sin(static_cast<double>(i) * 2.3));
+		if (i % 2 == 0) { eventsCh1.push_back(t); }
+		if (i % 3 != 0) { eventsCh2.push_back(t + 0.12); }
+		if (i % 4 == 1 || i % 5 == 0) { eventsCh3.push_back(t + 0.05); }
+	}
+#if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
+	la::RowWiseMatrix<double, la::host::defaultHostProvider> bar3Mat(5, 6);
+	for (std::size_t r = 0; r < 5; ++r)
+	{
+		for (std::size_t c = 0; c < 6; ++c)
+		{
+			bar3Mat(r, c) = 1.0 + (2.5 * std::sin(0.55 * static_cast<double>(r + 1)) * std::cos(0.45 * static_cast<double>(c + 1))) + (0.35 * static_cast<double>(r + c));
+		}
+	}
+#endif
 
 	double sliceXPos = 0.50;
 	double sliceYPos = 0.50;
@@ -366,6 +403,17 @@ int main()
 				{
 					const bool ok = ImVis::SaveFig("imvis_gallery.png", frame.framebufferWidth, frame.framebufferHeight);
 					exportStatus = ok ? "Saved imvis_gallery.png" : "Export failed";
+				}
+				if (ImVis::MenuItem("Export Vector SVG (imvis_plot.svg)"))
+				{
+					ImVis::SvgPlot2D svg(860, 520);
+					svg.Title("Wave Solution u(x, t) = sin(x - \\omega t) + \\alpha^2")
+						.XLabel("x [m]")
+						.YLabel("u_0(x)")
+						.Plot(xLine, ySolid, "-C0", { .label = "sin(x)" })
+						.Plot(xLine, yDashed, "--C1", { .label = "cos(x)" });
+					const bool ok = svg.Save("imvis_plot.svg");
+					exportStatus = ok ? "Saved imvis_plot.svg" : "SVG export failed";
 				}
 				ImVis::Separator();
 				if (ImVis::MenuItem("Quit", "Alt+F4"))
@@ -777,6 +825,70 @@ int main()
 								cz[i] = 2.0 + (2.5 * std::sin(2.0 * a));
 							}
 							ax.Plot3(cx, cy, cz, "--w", { .lineWidth = 2.2f });
+						});
+#endif
+					});
+				});
+
+				// TAB 6: Extended 2D & 3D Parity (Area, ECDF, PolarHistogram, EventPlot, Waterfall, Bar3)
+				ImVis::TabItem("Extended (Area, ECDF, Rose, Waterfall, Bar3)", [&]()
+				{
+					const ImVis::Vec2 avail = ImVis::GetContentRegionAvail();
+					const float topH = std::max(220.0f, (avail.y - 16.0f) * 0.48f);
+					const float botH = std::max(220.0f, avail.y - topH - 16.0f);
+					const float halfW = std::max(240.0f, (avail.x - 16.0f) * 0.5f);
+
+					ImVis::Subplots("##Sub2D_Ext", 1, 4, { .size = { avail.x, topH } }, [&](ImVis::SubplotGrid& fig)
+					{
+						fig.Axes("Stacked Area (stackplot)", [&](ImVis::Axes2D& ax)
+						{
+							ax.XLabel("t").YLabel("Energy").Legend(ImVis::LegendLocation::NorthWest);
+							const std::array<std::span<const double>, 3> series { areaA, areaB, areaC };
+							const std::array<std::string_view, 3> lbls { "Kinetic", "Potential", "Thermal" };
+							ax.Area(areaX, series, lbls, 0.55f);
+						});
+
+						fig.Axes("ECDF (Empirical CDF)", [&](ImVis::Axes2D& ax)
+						{
+							ax.XLabel("Sample").YLabel("F(x)").YLim(0.0, 1.05).Legend(ImVis::LegendLocation::SouthEast);
+							ax.Ecdf(boxA, { .label = "Group A" });
+							ax.Ecdf(boxB, { .label = "Group B" });
+						});
+
+						fig.Axes("PolarHistogram (Wind Rose)", { .equalAspect = true }, [&](ImVis::Axes2D& ax)
+						{
+							ax.PolarGrid(1.0, 4, 30);
+							ax.PolarHistogram(roseAngles, 18, { .label = "Directions", .color = ImVis::Color4::Cyan() });
+						});
+
+						fig.Axes("EventPlot (Spike Raster)", [&](ImVis::Axes2D& ax)
+						{
+							ax.XLabel("Time [s]").YLabel("Channel").YLim(0.2, 3.8).Legend(ImVis::LegendLocation::NorthEast);
+							ax.EventPlot(eventsCh1, 1.0, 0.65, { .label = "Ch 1", .lineWidth = 2.0f });
+							ax.EventPlot(eventsCh2, 2.0, 0.65, { .label = "Ch 2", .lineWidth = 2.0f });
+							ax.EventPlot(eventsCh3, 3.0, 0.65, { .label = "Ch 3", .lineWidth = 2.0f });
+						});
+					});
+
+					ImVis::Table("GridExt3D", 2, { .rowBg = false, .borders = false }, [&](const ImVis::TableScope& t)
+					{
+						t.NextRow();
+						t.NextColumn();
+#if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
+						ImVis::Plot3D("ExtWaterfall", camWaterfall, { .size = { halfW - 78.0f, botH }, .colormap = cmap, .showColorbar = true }, [&](ImVis::Axes3D& ax)
+						{
+							ax.Title("Waterfall — 3D Curtain Slices (Hover for Data Cursor)");
+							ax.Labels("X", "Y", "Z");
+							ax.Waterfall(peaksMat, { .domainX = { -3.0, 3.0 }, .domainY = { -3.0, 3.0 }, .rowStride = 3 });
+						});
+#endif
+						t.NextColumn();
+#if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
+						ImVis::Plot3D("ExtBar3", camBar3, { .size = { halfW - 78.0f, botH }, .colormap = cmap, .showColorbar = true }, [&](ImVis::Axes3D& ax)
+						{
+							ax.Title("Bar3 — 3D Shaded Matrix Bars");
+							ax.Labels("Col", "Row", "Value");
+							ax.Bar3(bar3Mat, { .barWidth = 0.72f, .colorByHeight = true });
 						});
 #endif
 					});
