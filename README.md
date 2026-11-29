@@ -4,6 +4,22 @@
 
 ---
 
+## Gallery
+
+| 2D Core Plots (Styled Lines, ErrorBars, Bars, Polar) | 2D GPU Fields (Imagesc, PColor, Contours, LIC, Quiver, Stream) |
+| :---: | :---: |
+| ![2D Core Plots](docs/images/2d_plots.png) | ![2D GPU Fields](docs/images/2d_fields.png) |
+
+| 3D OpenGL 4.6 Engine (SurfC, Mesh, Plot3, Quiver3) | 3D Volumetric (Slice3D, GPU VolShow, Isosurface, Contour3) |
+| :---: | :---: |
+| ![3D OpenGL 4.6 Engine](docs/images/3d_plots.png) | ![3D Volumetric](docs/images/3d_volumetric_plots.png) |
+
+| Statistics, Hexbin, Spy, Dual-Axis & Interactive Tools | Extended Parity (Area, ECDF, Rose, EventPlot, Waterfall, Bar3) |
+| :---: | :---: |
+| ![Stats & Interactive](docs/images/stats_plots.png) | ![Extended Parity](docs/images/extended_plots.png) |
+
+---
+
 ## Key Features
 
 - **Pure-RAII Declarative & Imperative UI (`ImVis/Gui/`)**
@@ -61,12 +77,10 @@ cmake --build --preset gcc-cuda-release
 ctest --preset gcc-cuda-release --output-on-failure
 ```
 
-### Running the Examples
+### Running the Gallery
 
 ```bash
 ./cmake-build-gcc-release/bin/ImVisPlotGallery     # 6-tab interactive MATLAB/Matplotlib gallery
-./cmake-build-gcc-release/bin/ImVisShowcase        # Minimal UI + 2D/3D demo
-./cmake-build-gcc-cuda-release/bin/ImVisCudaPdeSolver  # Real-time 256x256 fp64 zero-copy CUDA 2D wave PDE
 ```
 
 ---
