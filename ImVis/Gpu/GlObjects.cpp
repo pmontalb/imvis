@@ -83,6 +83,29 @@ namespace ImVis::Gpu
 		Gl().BufferSubData(_target, static_cast<GLintptr>(offsetBytes), static_cast<GLsizeiptr>(sizeBytes), data);
 	}
 
+	void GlBuffer::UploadOrGrow(const std::size_t sizeBytes, const void* data, const GLenum usage) noexcept
+	{
+		if (data == nullptr || sizeBytes == 0)
+		{
+			return;
+		}
+		EnsureCreated(_target);
+		if (_id == 0)
+		{
+			return;
+		}
+		Gl().BindBuffer(_target, _id);
+		if (sizeBytes > _sizeBytes)
+		{
+			Gl().BufferData(_target, static_cast<GLsizeiptr>(sizeBytes), data, usage);
+			_sizeBytes = sizeBytes;
+		}
+		else
+		{
+			Gl().BufferSubData(_target, 0, static_cast<GLsizeiptr>(sizeBytes), data);
+		}
+	}
+
 	void GlBuffer::Bind() const noexcept
 	{
 		if (_id != 0 && IsGlLoaded())
@@ -155,6 +178,7 @@ namespace ImVis::Gpu
 
 	GlShaderProgram::GlShaderProgram(GlShaderProgram&& other) noexcept
 		: _program(std::exchange(other._program, 0U))
+		, _uniformCache(std::move(other._uniformCache))
 	{
 	}
 
@@ -164,6 +188,7 @@ namespace ImVis::Gpu
 		{
 			Reset();
 			_program = std::exchange(other._program, 0U);
+			_uniformCache = std::move(other._uniformCache);
 		}
 		return *this;
 	}
@@ -267,6 +292,7 @@ namespace ImVis::Gpu
 			Gl().DeleteProgram(_program);
 		}
 		_program = 0;
+		_uniformCache.clear();
 	}
 
 	void GlShaderProgram::Use() const noexcept
@@ -277,9 +303,28 @@ namespace ImVis::Gpu
 		}
 	}
 
+	GLint GlShaderProgram::UniformLocation(const char* name) const noexcept
+	{
+		if (_program == 0 || name == nullptr || !IsGlLoaded())
+		{
+			return -1;
+		}
+		const std::string_view key(name);
+		for (const auto& entry : _uniformCache)
+		{
+			if (entry.first == key)
+			{
+				return entry.second;
+			}
+		}
+		const GLint loc = Gl().GetUniformLocation(_program, name);
+		_uniformCache.emplace_back(std::string(key), loc);
+		return loc;
+	}
+
 	void GlShaderProgram::SetInt(const char* name, const int value) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform1i(loc, value);
@@ -288,7 +333,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetUInt(const char* name, const std::uint32_t value) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform1ui(loc, value);
@@ -297,7 +342,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetFloat(const char* name, const float value) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform1f(loc, value);
@@ -306,7 +351,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetVec2(const char* name, const Vec2 v) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform2f(loc, v.x, v.y);
@@ -315,7 +360,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetVec3(const char* name, const Vec3 v) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform3f(loc, v.x, v.y, v.z);
@@ -324,7 +369,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetColor(const char* name, const Color4 c) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().Uniform4f(loc, c.r, c.g, c.b, c.a);
@@ -333,7 +378,7 @@ namespace ImVis::Gpu
 
 	void GlShaderProgram::SetMat4(const char* name, const Mat4& m) const noexcept
 	{
-		const GLint loc = Gl().GetUniformLocation(_program, name);
+		const GLint loc = UniformLocation(name);
 		if (loc >= 0)
 		{
 			Gl().UniformMatrix4fv(loc, 1, GlFalse, m.m.data());

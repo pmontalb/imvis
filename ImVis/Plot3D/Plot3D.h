@@ -176,6 +176,14 @@ namespace ImVis
 #endif
 			else if (g.IsHost())
 			{
+				if constexpr (std::is_same_v<T, float>)
+				{
+					if (g.colStride == 1U && g.rowStride == g.cols)
+					{
+						SubmitSurfHostFloat(std::vector<float>(g.data, g.data + (g.rows * g.cols)), g.rows, g.cols, opts);
+						return;
+					}
+				}
 				std::vector<float> hostFloats(g.rows * g.cols);
 				for (std::size_t r = 0; r < g.rows; ++r)
 				{
@@ -184,7 +192,7 @@ namespace ImVis
 						hostFloats[(r * g.cols) + c] = static_cast<float>(g.AtHost(r, c));
 					}
 				}
-				SubmitSurfHostFloat(hostFloats, g.rows, g.cols, opts);
+				SubmitSurfHostFloat(std::move(hostFloats), g.rows, g.cols, opts);
 			}
 		}
 
@@ -240,30 +248,53 @@ namespace ImVis
 			{
 				return;
 			}
-			std::vector<double> packed(g.rows * g.cols);
+			using T = typename decltype(g)::ScalarType;
 			double minZ = std::numeric_limits<double>::max();
 			double maxZ = std::numeric_limits<double>::lowest();
-			for (std::size_t r = 0; r < g.rows; ++r)
+			std::vector<Detail2D::ContourLevelData> levels;
+			if constexpr (std::is_same_v<T, double>)
 			{
-				for (std::size_t c = 0; c < g.cols; ++c)
+				for (std::size_t r = 0; r < g.rows; ++r)
 				{
-					const double v = static_cast<double>(g.AtHost(r, c));
-					packed[(r * g.cols) + c] = v;
-					minZ = std::min(minZ, v);
-					maxZ = std::max(maxZ, v);
+					for (std::size_t c = 0; c < g.cols; ++c)
+					{
+						const double v = g.AtHost(r, c);
+						minZ = std::min(minZ, v);
+						maxZ = std::max(maxZ, v);
+					}
 				}
+				levels = Detail2D::ExtractContoursHost(
+					g.data,
+					g.rows,
+					g.cols,
+					g.rowStride,
+					g.colStride,
+					{ .numLevels = opts.numLevels, .domainX = opts.domainX, .domainY = opts.domainY });
+			}
+			else
+			{
+				std::vector<double> packed(g.rows * g.cols);
+				for (std::size_t r = 0; r < g.rows; ++r)
+				{
+					for (std::size_t c = 0; c < g.cols; ++c)
+					{
+						const double v = static_cast<double>(g.AtHost(r, c));
+						packed[(r * g.cols) + c] = v;
+						minZ = std::min(minZ, v);
+						maxZ = std::max(maxZ, v);
+					}
+				}
+				levels = Detail2D::ExtractContoursHost(
+					packed.data(),
+					g.rows,
+					g.cols,
+					g.cols,
+					1,
+					{ .numLevels = opts.numLevels, .domainX = opts.domainX, .domainY = opts.domainY });
 			}
 			if (!_hasExplicitXLim) { _xLim = opts.domainX; }
 			if (!_hasExplicitYLim) { _yLim = opts.domainY; }
 			if (!_hasExplicitZLim) { _zLim = { minZ, maxZ }; }
-
-			const auto levels = Detail2D::ExtractContoursHost(
-				packed.data(),
-				g.rows,
-				g.cols,
-				g.cols,
-				1,
-				{ .numLevels = opts.numLevels, .domainX = opts.domainX, .domainY = opts.domainY });
 
 			const double zSpan = (maxZ - minZ) > 1e-12 ? (maxZ - minZ) : 1.0;
 			std::vector<Vec3> segVerts;
@@ -295,30 +326,50 @@ namespace ImVis
 			{
 				return;
 			}
-			const std::size_t total = vol.rows * vol.cols * vol.slices;
-			std::vector<double> packed(total);
-			for (std::size_t s = 0; s < vol.slices; ++s)
+			using T = typename decltype(vol)::ScalarType;
+			Detail3D::IsosurfaceMesh mesh {};
+			if constexpr (std::is_same_v<T, double>)
 			{
-				for (std::size_t r = 0; r < vol.rows; ++r)
+				mesh = Detail3D::ExtractIsosurfaceHost(
+					vol.data,
+					vol.rows,
+					vol.cols,
+					vol.slices,
+					vol.strideRow,
+					vol.strideCol,
+					vol.strideSlice,
+					isoValue,
+					opts.domainX,
+					opts.domainY,
+					opts.domainZ);
+			}
+			else
+			{
+				const std::size_t total = vol.rows * vol.cols * vol.slices;
+				std::vector<double> packed(total);
+				for (std::size_t s = 0; s < vol.slices; ++s)
 				{
-					for (std::size_t c = 0; c < vol.cols; ++c)
+					for (std::size_t r = 0; r < vol.rows; ++r)
 					{
-						packed[((s * vol.rows) + r) * vol.cols + c] = static_cast<double>(vol.AtHost(r, c, s));
+						for (std::size_t c = 0; c < vol.cols; ++c)
+						{
+							packed[((s * vol.rows) + r) * vol.cols + c] = static_cast<double>(vol.AtHost(r, c, s));
+						}
 					}
 				}
+				mesh = Detail3D::ExtractIsosurfaceHost(
+					packed.data(),
+					vol.rows,
+					vol.cols,
+					vol.slices,
+					vol.cols,
+					1,
+					vol.rows * vol.cols,
+					isoValue,
+					opts.domainX,
+					opts.domainY,
+					opts.domainZ);
 			}
-			auto mesh = Detail3D::ExtractIsosurfaceHost(
-				packed.data(),
-				vol.rows,
-				vol.cols,
-				vol.slices,
-				vol.cols,
-				1,
-				vol.rows * vol.cols,
-				isoValue,
-				opts.domainX,
-				opts.domainY,
-				opts.domainZ);
 
 			if (!_hasExplicitXLim) { _xLim = opts.domainX; }
 			if (!_hasExplicitYLim) { _yLim = opts.domainY; }
@@ -365,24 +416,42 @@ namespace ImVis
 			{
 				return;
 			}
-			std::vector<double> packed(vol.rows * vol.cols * vol.slices);
+			std::vector<float> packed;
 			double minV = std::numeric_limits<double>::max();
 			double maxV = std::numeric_limits<double>::lowest();
-			for (std::size_t s = 0; s < vol.slices; ++s)
+			if constexpr (std::is_same_v<T, float>)
 			{
-				for (std::size_t r = 0; r < vol.rows; ++r)
+				if (vol.strideCol == 1U && vol.strideRow == vol.cols && vol.strideSlice == vol.rows * vol.cols)
 				{
-					for (std::size_t c = 0; c < vol.cols; ++c)
+					const std::size_t total = vol.rows * vol.cols * vol.slices;
+					packed.assign(vol.data, vol.data + total);
+					if (!opts.valueRange.has_value())
 					{
-						const double val = static_cast<double>(vol.AtHost(r, c, s));
-						packed[((s * vol.rows) + r) * vol.cols + c] = val;
-						minV = std::min(minV, val);
-						maxV = std::max(maxV, val);
+						const auto [mn, mx] = std::minmax_element(packed.begin(), packed.end());
+						minV = static_cast<double>(*mn);
+						maxV = static_cast<double>(*mx);
+					}
+				}
+			}
+			if (packed.empty())
+			{
+				packed.resize(vol.rows * vol.cols * vol.slices);
+				for (std::size_t s = 0; s < vol.slices; ++s)
+				{
+					for (std::size_t r = 0; r < vol.rows; ++r)
+					{
+						for (std::size_t c = 0; c < vol.cols; ++c)
+						{
+							const double val = static_cast<double>(vol.AtHost(r, c, s));
+							packed[((s * vol.rows) + r) * vol.cols + c] = static_cast<float>(val);
+							minV = std::min(minV, val);
+							maxV = std::max(maxV, val);
+						}
 					}
 				}
 			}
 			const RangeD vRange = opts.valueRange.has_value() ? *opts.valueRange : RangeD { minV, maxV };
-			SubmitSlice3D(std::move(packed), vol.rows, vol.cols, vol.slices, vRange, opts);
+			SubmitSlice3DHost(std::move(packed), vol.rows, vol.cols, vol.slices, vRange, opts);
 		}
 
 		// ---- GPU Ray-Marched 3D Volume Rendering (MATLAB volshow) for Host, GlCudaVolume, and CUDA Tensor ----
@@ -715,18 +784,10 @@ namespace ImVis
 
 		struct Slice3DCmd
 		{
-			std::vector<double> volume {};
-			std::size_t rows = 0;
-			std::size_t cols = 0;
-			std::size_t slices = 0;
-			RangeD valueRange { 0.0, 1.0 };
-			Slice3DOptions opts {};
-		};
-
-		struct Slice3DGpuCmd
-		{
-			std::uint32_t glBufferId = 0;
+			bool isGlZeroCopy = false;
 			bool isFp64 = false;
+			std::uint32_t glBufferId = 0;
+			std::vector<float> hostFloats {};
 			std::size_t rows = 0;
 			std::size_t cols = 0;
 			std::size_t slices = 0;
@@ -787,7 +848,6 @@ namespace ImVis
 		std::vector<TriSurfCmd> _triSurfs {};
 		std::vector<Contour3Cmd> _contours3 {};
 		std::vector<Slice3DCmd> _slices3 {};
-		std::vector<Slice3DGpuCmd> _slices3Gpu {};
 		std::vector<VolShowCmd> _volShows {};
 		std::vector<WaterfallCmd> _waterfalls {};
 		std::vector<Bar3Cmd> _bars3 {};
@@ -798,7 +858,7 @@ namespace ImVis
 		void SubmitQuiver3D(std::vector<Vec3> origins, std::vector<Vec3> dirs, const Quiver3Options& opts);
 		void SubmitTriSurf(std::vector<Vec3> vertices, std::vector<std::uint32_t> indices, bool wireframe);
 		void SubmitContour3D(std::vector<Vec3> segVerts, std::vector<float> segNormZ, std::vector<LinePattern> segPatterns, float lineWidth);
-		void SubmitSlice3D(std::vector<double> volume, std::size_t rows, std::size_t cols, std::size_t slices, RangeD valueRange, const Slice3DOptions& opts);
+		void SubmitSlice3DHost(std::vector<float> hostFloats, std::size_t rows, std::size_t cols, std::size_t slices, RangeD valueRange, const Slice3DOptions& opts);
 		void SubmitSlice3DGpu(std::uint32_t glBufferId, std::size_t rows, std::size_t cols, std::size_t slices, std::size_t strideRow, std::size_t strideCol, std::size_t strideSlice, bool isFp64, RangeD valueRange, const Slice3DOptions& opts);
 		void SubmitVolShowGpu(std::uint32_t glBufferId, std::size_t rows, std::size_t cols, std::size_t slices, std::size_t strideRow, std::size_t strideCol, std::size_t strideSlice, bool isFp64, RangeD valueRange, const VolShowOptions& opts);
 		void SubmitVolShowHost(std::vector<float> hostFloats, std::size_t rows, std::size_t cols, std::size_t slices, RangeD valueRange, const VolShowOptions& opts);

@@ -203,13 +203,26 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotStems(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), 0.0, imSpec);
+					return;
+				}
+			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotStems(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), 0.0, imSpec);
+			ImPlot::PlotStems(lbl.CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), 0.0, imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D YRangeT>
@@ -217,13 +230,26 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotStairs(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotStairs(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), imSpec);
+			ImPlot::PlotStairs(lbl.CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D YRangeT>
@@ -231,13 +257,26 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotBars(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), barWidth, imSpec);
+					return;
+				}
+			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotBars(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), barWidth, imSpec);
+			ImPlot::PlotBars(lbl.CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), barWidth, imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D Y1RangeT, Data::Data1D Y2RangeT>
@@ -251,6 +290,20 @@ namespace ImVis
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using T1 = typename decltype(y1v)::ScalarType;
+			using T2 = typename decltype(y2v)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, T1> && std::is_same_v<TX, T2> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == y1v.strideElements && xv.strideElements == y2v.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotShaded(lbl.CStr(), xv.data, y1v.data, y2v.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
 			std::vector<double> xd(n), y1d(n), y2d(n);
 			for (std::size_t i = 0; i < n; ++i)
 			{
@@ -258,8 +311,7 @@ namespace ImVis
 				y1d[i] = static_cast<double>(y1v.AtHost(i));
 				y2d[i] = static_cast<double>(y2v.AtHost(i));
 			}
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotShaded(ResolveLabel(spec.label).CStr(), xd.data(), y1d.data(), y2d.data(), static_cast<int>(n), imSpec);
+			ImPlot::PlotShaded(lbl.CStr(), xd.data(), y1d.data(), y2d.data(), static_cast<int>(n), imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D YRangeT, Data::Data1D ErrRangeT>
@@ -273,6 +325,20 @@ namespace ImVis
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			using TE = typename decltype(ev)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && std::is_same_v<TX, TE> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements && xv.strideElements == ev.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotErrorBars(lbl.CStr(), xv.data, yv.data, ev.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
 			std::vector<double> xd(n), yd(n), ed(n);
 			for (std::size_t i = 0; i < n; ++i)
 			{
@@ -280,8 +346,7 @@ namespace ImVis
 				yd[i] = static_cast<double>(yv.AtHost(i));
 				ed[i] = static_cast<double>(ev.AtHost(i));
 			}
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotErrorBars(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), ed.data(), static_cast<int>(n), imSpec);
+			ImPlot::PlotErrorBars(lbl.CStr(), xd.data(), yd.data(), ed.data(), static_cast<int>(n), imSpec);
 		}
 
 		template<Data::Data1D RangeT>
@@ -292,13 +357,21 @@ namespace ImVis
 			{
 				return;
 			}
+			using T = typename decltype(v)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>)
+			{
+				imSpec.Stride = static_cast<int>(v.strideElements * sizeof(T));
+				ImPlot::PlotHistogram(lbl.CStr(), v.data, static_cast<int>(v.count), bins, 1.0, ImPlotRange(), imSpec);
+				return;
+			}
 			std::vector<double> vd(v.count);
 			for (std::size_t i = 0; i < v.count; ++i)
 			{
 				vd[i] = static_cast<double>(v.AtHost(i));
 			}
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotHistogram(ResolveLabel(spec.label).CStr(), vd.data(), static_cast<int>(vd.size()), bins, 1.0, ImPlotRange(), imSpec);
+			ImPlot::PlotHistogram(lbl.CStr(), vd.data(), static_cast<int>(vd.size()), bins, 1.0, ImPlotRange(), imSpec);
 		}
 
 		// ---- Horizontal Bars (BarH), 2D Histogram, Digital Signal, Pie, BoxPlot, ViolinPlot ----
@@ -307,13 +380,26 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(values);
 			const auto yv = Data::ToSeries1D(yCoords);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec), ImPlotBarsFlags_Horizontal);
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotBars(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), barHeight, imSpec);
+					return;
+				}
+			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec), ImPlotBarsFlags_Horizontal);
-			ImPlot::PlotBars(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), barHeight, imSpec);
+			ImPlot::PlotBars(lbl.CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), barHeight, imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D YRangeT>
@@ -321,14 +407,38 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
+			double minX = static_cast<double>(xv.AtHost(0));
+			double maxX = minX;
+			double minY = static_cast<double>(yv.AtHost(0));
+			double maxY = minY;
+			for (std::size_t i = 1; i < n; ++i)
+			{
+				const double x = static_cast<double>(xv.AtHost(i));
+				const double y = static_cast<double>(yv.AtHost(i));
+				minX = std::min(minX, x);
+				maxX = std::max(maxX, x);
+				minY = std::min(minY, y);
+				maxY = std::max(maxY, y);
+			}
+			const ImPlotRect range(minX, maxX, minY, maxY);
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					ImPlotSpec imSpec {};
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotHistogram2D(detail::NullTermView(label).CStr(), xv.data, yv.data, static_cast<int>(n), xBins, yBins, range, imSpec);
+					return;
+				}
+			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
-			const auto [minX, maxX] = std::minmax_element(xd.begin(), xd.end());
-			const auto [minY, maxY] = std::minmax_element(yd.begin(), yd.end());
-			const ImPlotRect range(*minX, *maxX, *minY, *maxY);
 			ImPlot::PlotHistogram2D(detail::NullTermView(label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), xBins, yBins, range);
 		}
 
@@ -337,14 +447,27 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
 			}
-			const auto [xd, yd] = CopyToDoublePair(xv, yv);
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
 			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec), ImPlotStairsFlags_Shaded);
 			imSpec.FillAlpha = 0.28f;
-			ImPlot::PlotStairs(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), imSpec);
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotStairs(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
+			const auto [xd, yd] = CopyToDoublePair(xv, yv);
+			ImPlot::PlotStairs(lbl.CStr(), xd.data(), yd.data(), static_cast<int>(xd.size()), imSpec);
 		}
 
 		template<Data::Data1D RangeT>
@@ -355,12 +478,23 @@ namespace ImVis
 			{
 				return;
 			}
+			using T = typename decltype(v)::ScalarType;
+			const Color4 col = ResolveColor(spec);
+			const float fillAlpha = spec.alpha > 0.99f ? 0.32f : spec.alpha;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				if (v.strideElements == 1U)
+				{
+					Detail2D::DrawBoxPlotImPlot(xCenter, std::span<const double>(v.data, v.count), width, col, fillAlpha);
+					return;
+				}
+			}
 			std::vector<double> vd(v.count);
 			for (std::size_t i = 0; i < v.count; ++i)
 			{
 				vd[i] = static_cast<double>(v.AtHost(i));
 			}
-			Detail2D::DrawBoxPlotImPlot(xCenter, vd, width, ResolveColor(spec), spec.alpha > 0.99f ? 0.32f : spec.alpha);
+			Detail2D::DrawBoxPlotImPlot(xCenter, vd, width, col, fillAlpha);
 		}
 
 		template<Data::Data1D RangeT>
@@ -371,12 +505,23 @@ namespace ImVis
 			{
 				return;
 			}
+			using T = typename decltype(v)::ScalarType;
+			const Color4 col = ResolveColor(spec);
+			const float fillAlpha = spec.alpha > 0.99f ? 0.35f : spec.alpha;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				if (v.strideElements == 1U)
+				{
+					Detail2D::DrawViolinPlotImPlot(xCenter, std::span<const double>(v.data, v.count), halfWidth, col, fillAlpha);
+					return;
+				}
+			}
 			std::vector<double> vd(v.count);
 			for (std::size_t i = 0; i < v.count; ++i)
 			{
 				vd[i] = static_cast<double>(v.AtHost(i));
 			}
-			Detail2D::DrawViolinPlotImPlot(xCenter, vd, halfWidth, ResolveColor(spec), spec.alpha > 0.99f ? 0.35f : spec.alpha);
+			Detail2D::DrawViolinPlotImPlot(xCenter, vd, halfWidth, col, fillAlpha);
 		}
 
 		void Pie(std::span<const std::string_view> labels, std::span<const double> values, double centerX = 0.5, double centerY = 0.5, double radius = 0.4);
@@ -427,6 +572,21 @@ namespace ImVis
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			using TL = typename decltype(lv)::ScalarType;
+			using TH = typename decltype(hv)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && std::is_same_v<TX, TL> && std::is_same_v<TX, TH> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements && xv.strideElements == lv.strideElements && xv.strideElements == hv.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotErrorBars(lbl.CStr(), xv.data, yv.data, lv.data, hv.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
 			std::vector<double> xd(n), yd(n), ld(n), hd(n);
 			for (std::size_t i = 0; i < n; ++i)
 			{
@@ -435,8 +595,7 @@ namespace ImVis
 				ld[i] = static_cast<double>(lv.AtHost(i));
 				hd[i] = static_cast<double>(hv.AtHost(i));
 			}
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec));
-			ImPlot::PlotErrorBars(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), ld.data(), hd.data(), static_cast<int>(n), imSpec);
+			ImPlot::PlotErrorBars(lbl.CStr(), xd.data(), yd.data(), ld.data(), hd.data(), static_cast<int>(n), imSpec);
 		}
 
 		template<Data::Data1D XRangeT, Data::Data1D YRangeT, Data::Data1D ErrRangeT>
@@ -450,6 +609,20 @@ namespace ImVis
 			{
 				return;
 			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			using TE = typename decltype(ev)::ScalarType;
+			ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec), ImPlotErrorBarsFlags_Horizontal);
+			const auto lbl = ResolveLabel(spec.label);
+			if constexpr (std::is_same_v<TX, TY> && std::is_same_v<TX, TE> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements && xv.strideElements == ev.strideElements)
+				{
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					ImPlot::PlotErrorBars(lbl.CStr(), xv.data, yv.data, ev.data, static_cast<int>(n), imSpec);
+					return;
+				}
+			}
 			std::vector<double> xd(n), yd(n), ed(n);
 			for (std::size_t i = 0; i < n; ++i)
 			{
@@ -457,8 +630,7 @@ namespace ImVis
 				yd[i] = static_cast<double>(yv.AtHost(i));
 				ed[i] = static_cast<double>(ev.AtHost(i));
 			}
-			const ImPlotSpec imSpec = BuildImPlotSpec(spec, ResolveColor(spec), ImPlotErrorBarsFlags_Horizontal);
-			ImPlot::PlotErrorBars(ResolveLabel(spec.label).CStr(), xd.data(), yd.data(), ed.data(), static_cast<int>(n), imSpec);
+			ImPlot::PlotErrorBars(lbl.CStr(), xd.data(), yd.data(), ed.data(), static_cast<int>(n), imSpec);
 		}
 
 		// ---- Grouped / Stacked Bar Charts (MATLAB bar(Y, 'grouped'/'stacked')) ----
@@ -470,9 +642,20 @@ namespace ImVis
 		{
 			const auto xv = Data::ToSeries1D(xData);
 			const auto yv = Data::ToSeries1D(yData);
-			if (xv.Empty() || yv.Empty() || !xv.IsHost() || !yv.IsHost())
+			const std::size_t n = std::min(xv.count, yv.count);
+			if (n == 0 || !xv.IsHost() || !yv.IsHost())
 			{
 				return;
+			}
+			using TX = typename decltype(xv)::ScalarType;
+			using TY = typename decltype(yv)::ScalarType;
+			if constexpr (std::is_same_v<TX, double> && std::is_same_v<TY, double>)
+			{
+				if (xv.strideElements == 1U && yv.strideElements == 1U)
+				{
+					Detail2D::DrawHexbinImPlot(std::span<const double>(xv.data, n), std::span<const double>(yv.data, n), opts);
+					return;
+				}
 			}
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
 			Detail2D::DrawHexbinImPlot(xd, yd, opts);
@@ -682,6 +865,14 @@ namespace ImVis
 			using T = typename decltype(ug)::ScalarType;
 			if (opts.backend == RenderBackend::Cpu && ug.IsHost() && vg.IsHost())
 			{
+				if constexpr (std::is_same_v<T, double> && std::is_same_v<T, typename decltype(vg)::ScalarType>)
+				{
+					if (ug.rowStride == vg.rowStride && ug.colStride == vg.colStride)
+					{
+						Detail2D::RenderLicCpu(id, ug.data, vg.data, ug.rows, ug.cols, ug.rowStride, ug.colStride, opts);
+						return;
+					}
+				}
 				const auto up = PackRowMajorDouble(ug);
 				const auto vp = PackRowMajorDouble(vg);
 				Detail2D::RenderLicCpu(id, up.data(), vp.data(), ug.rows, ug.cols, ug.cols, 1, opts);
@@ -731,6 +922,12 @@ namespace ImVis
 				return;
 			}
 			opts.filled = false;
+			using T = typename decltype(g)::ScalarType;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				Detail2D::DrawContoursImPlot(g.data, g.rows, g.cols, g.rowStride, g.colStride, opts);
+				return;
+			}
 			const auto packed = PackRowMajorDouble(g);
 			Detail2D::DrawContoursImPlot(packed.data(), g.rows, g.cols, g.cols, 1, opts);
 		}
@@ -744,6 +941,12 @@ namespace ImVis
 				return;
 			}
 			opts.filled = true;
+			using T = typename decltype(g)::ScalarType;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				Detail2D::DrawContoursImPlot(g.data, g.rows, g.cols, g.rowStride, g.colStride, opts);
+				return;
+			}
 			const auto packed = PackRowMajorDouble(g);
 			Detail2D::DrawContoursImPlot(packed.data(), g.rows, g.cols, g.cols, 1, opts);
 		}
@@ -823,6 +1026,14 @@ namespace ImVis
 				}
 				return;
 			}
+			if constexpr (std::is_same_v<T, double> && std::is_same_v<T, typename decltype(vg)::ScalarType>)
+			{
+				if (ug.rowStride == vg.rowStride && ug.colStride == vg.colStride)
+				{
+					Detail2D::DrawQuiverImPlot(ug.data, vg.data, ug.rows, ug.cols, ug.rowStride, ug.colStride, opts);
+					return;
+				}
+			}
 			const auto up = PackRowMajorDouble(ug);
 			const auto vp = PackRowMajorDouble(vg);
 			Detail2D::DrawQuiverImPlot(up.data(), vp.data(), ug.rows, ug.cols, ug.cols, 1, opts);
@@ -836,6 +1047,16 @@ namespace ImVis
 			if (ug.Empty() || vg.Empty() || ug.rows != vg.rows || ug.cols != vg.cols || !ug.IsHost() || !vg.IsHost())
 			{
 				return;
+			}
+			using TU = typename decltype(ug)::ScalarType;
+			using TV = typename decltype(vg)::ScalarType;
+			if constexpr (std::is_same_v<TU, double> && std::is_same_v<TV, double>)
+			{
+				if (ug.rowStride == vg.rowStride && ug.colStride == vg.colStride)
+				{
+					Detail2D::DrawStreamplotImPlot(ug.data, vg.data, ug.rows, ug.cols, ug.rowStride, ug.colStride, opts);
+					return;
+				}
 			}
 			const auto up = PackRowMajorDouble(ug);
 			const auto vp = PackRowMajorDouble(vg);
@@ -882,6 +1103,15 @@ namespace ImVis
 			if (tv.Empty() || !tv.IsHost() || numBins < 3)
 			{
 				return;
+			}
+			using T = typename decltype(tv)::ScalarType;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				if (tv.strideElements == 1U)
+				{
+					DrawPolarHistogramImpl(std::span<const double>(tv.data, tv.count), numBins, spec);
+					return;
+				}
 			}
 			std::vector<double> angles(tv.count);
 			for (std::size_t i = 0; i < tv.count; ++i)
@@ -972,6 +1202,15 @@ namespace ImVis
 			{
 				return;
 			}
+			using T = typename decltype(v)::ScalarType;
+			if constexpr (std::is_same_v<T, double>)
+			{
+				if (v.strideElements == 1U)
+				{
+					DrawEventPlotImpl(std::span<const double>(v.data, v.count), yCenter, lineLength, spec);
+					return;
+				}
+			}
 			std::vector<double> xs(v.count);
 			for (std::size_t i = 0; i < v.count; ++i)
 			{
@@ -1025,8 +1264,40 @@ namespace ImVis
 		template<typename TX, typename TY>
 		void PlotHostSeries(const Data::Series1DView<TX>& xv, const Data::Series1DView<TY>& yv, const LineSpec& spec)
 		{
+			const std::size_t n = std::min(xv.count, yv.count);
 			const Color4 col = ResolveColor(spec);
 			const auto lbl = ResolveLabel(spec.label);
+
+			// Zero-copy fast path for matching float/double host buffers (supports arbitrary equal strides via ImPlotSpec::Stride)
+			if constexpr (std::is_same_v<TX, TY> && (std::is_same_v<TX, float> || std::is_same_v<TX, double>))
+			{
+				if (xv.strideElements == yv.strideElements)
+				{
+					ImPlotSpec imSpec = BuildImPlotSpec(spec, col);
+					imSpec.Stride = static_cast<int>(xv.strideElements * sizeof(TX));
+					if (spec.pattern == LinePattern::Solid)
+					{
+						ImPlot::PlotLine(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), imSpec);
+						return;
+					}
+					if (spec.pattern == LinePattern::None)
+					{
+						ImPlot::PlotScatter(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), imSpec);
+						return;
+					}
+					if constexpr (std::is_same_v<TX, double>)
+					{
+						if (xv.strideElements == 1U)
+						{
+							imSpec.LineColor = ImVec4(col.r, col.g, col.b, 0.0f);
+							ImPlot::PlotLine(lbl.CStr(), xv.data, yv.data, static_cast<int>(n), imSpec);
+							Detail2D::DrawStyledPolyline(std::span<const double>(xv.data, n), std::span<const double>(yv.data, n), spec, col);
+							return;
+						}
+					}
+				}
+			}
+
 			const auto [xd, yd] = CopyToDoublePair(xv, yv);
 
 			if (spec.pattern == LinePattern::Solid)

@@ -588,6 +588,11 @@ void main() {
 			bool hasSlice3DShader = false;
 			bool hasSlice3DFp64Shader = false;
 
+			// Reusable per-frame scratch buffers (cleared each pass; retain capacity, zero cached user state)
+			std::vector<ColoredVertex> scratchVerts {};
+			std::vector<ColoredVertex> scratchVerts2 {};
+			std::vector<Vec3> scratchVec3 {};
+
 			void EnsureInitialized() noexcept
 			{
 				if (shadersBuilt || !Gpu::IsGlLoaded())
@@ -826,9 +831,21 @@ void main() {
 		_contours3.push_back({ std::move(segVerts), std::move(segNormZ), std::move(segPatterns), lineWidth });
 	}
 
-	void Axes3D::SubmitSlice3D(std::vector<double> volume, const std::size_t rows, const std::size_t cols, const std::size_t slices, const RangeD valueRange, const Slice3DOptions& opts)
+	void Axes3D::SubmitSlice3DHost(std::vector<float> hostFloats, const std::size_t rows, const std::size_t cols, const std::size_t slices, const RangeD valueRange, const Slice3DOptions& opts)
 	{
-		_slices3.push_back({ std::move(volume), rows, cols, slices, valueRange, opts });
+		Slice3DCmd cmd {};
+		cmd.isGlZeroCopy = false;
+		cmd.isFp64 = false;
+		cmd.hostFloats = std::move(hostFloats);
+		cmd.rows = rows;
+		cmd.cols = cols;
+		cmd.slices = slices;
+		cmd.strideRow = cols;
+		cmd.strideCol = 1U;
+		cmd.strideSlice = rows * cols;
+		cmd.valueRange = valueRange;
+		cmd.opts = opts;
+		_slices3.push_back(std::move(cmd));
 	}
 
 	void Axes3D::SubmitSlice3DGpu(
@@ -843,7 +860,8 @@ void main() {
 		const RangeD valueRange,
 		const Slice3DOptions& opts)
 	{
-		Slice3DGpuCmd cmd {};
+		Slice3DCmd cmd {};
+		cmd.isGlZeroCopy = true;
 		cmd.glBufferId = glBufferId;
 		cmd.isFp64 = isFp64;
 		cmd.rows = rows;
@@ -854,7 +872,7 @@ void main() {
 		cmd.strideSlice = strideSlice;
 		cmd.valueRange = valueRange;
 		cmd.opts = opts;
-		_slices3Gpu.push_back(cmd);
+		_slices3.push_back(std::move(cmd));
 	}
 
 	void Axes3D::SubmitVolShowGpu(
@@ -1004,7 +1022,8 @@ void main() {
 		// 1. Axis Bounding Box & Gridlines
 		if (_opts.showAxisBox || _opts.showGrid)
 		{
-			std::vector<ColoredVertex> boxVerts;
+			auto& boxVerts = state.scratchVerts;
+			boxVerts.clear();
 			const Color4 bc = theme.plotBorder;
 			const Color4 gc = theme.gridColor;
 
@@ -1060,7 +1079,7 @@ void main() {
 			state.lineProg.SetFloat("uPointSize", 4.0f);
 			state.lineVao.Bind();
 			state.lineVbo.Bind();
-			state.lineVbo.Allocate(boxVerts.size() * sizeof(ColoredVertex), boxVerts.data(), Gpu::GlStreamDraw);
+			state.lineVbo.UploadOrGrow(boxVerts.size() * sizeof(ColoredVertex), boxVerts.data(), Gpu::GlStreamDraw);
 			gl.EnableVertexAttribArray(0);
 			gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 			gl.EnableVertexAttribArray(1);
@@ -1105,7 +1124,7 @@ void main() {
 			}
 			else
 			{
-				state.hostSurfSsbo.Allocate(surf.hostFloats.size() * sizeof(float), surf.hostFloats.data(), Gpu::GlStreamDraw);
+				state.hostSurfSsbo.UploadOrGrow(surf.hostFloats.size() * sizeof(float), surf.hostFloats.data(), Gpu::GlStreamDraw);
 				state.hostSurfSsbo.BindBase(0);
 			}
 
@@ -1154,7 +1173,8 @@ void main() {
 		// 3. 3D Curves & Scatter3 (supports Solid, Dashed, Dotted, DashDot in 3D!)
 		for (const auto& curve : _axes._curves)
 		{
-			std::vector<Vec3> boxPts;
+			auto& boxPts = state.scratchVec3;
+			boxPts.clear();
 			boxPts.reserve(curve.points.size());
 			for (const Vec3 p : curve.points)
 			{
@@ -1170,13 +1190,14 @@ void main() {
 
 			if (curve.spec.pattern == LinePattern::Solid)
 			{
-				std::vector<ColoredVertex> verts;
+				auto& verts = state.scratchVerts;
+			verts.clear();
 				verts.reserve(boxPts.size());
 				for (const Vec3 b : boxPts)
 				{
 					verts.push_back({ b.x, b.y, b.z, cc.r, cc.g, cc.b, cc.a });
 				}
-				state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1237,7 +1258,7 @@ void main() {
 				}
 				if (!segs.empty())
 				{
-					state.lineVbo.Allocate(segs.size() * sizeof(ColoredVertex), segs.data(), Gpu::GlStreamDraw);
+					state.lineVbo.UploadOrGrow(segs.size() * sizeof(ColoredVertex), segs.data(), Gpu::GlStreamDraw);
 					gl.EnableVertexAttribArray(0);
 					gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 					gl.EnableVertexAttribArray(1);
@@ -1256,7 +1277,7 @@ void main() {
 				{
 					pts.push_back({ b.x, b.y, b.z, cc.r, cc.g, cc.b, cc.a });
 				}
-				state.lineVbo.Allocate(pts.size() * sizeof(ColoredVertex), pts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(pts.size() * sizeof(ColoredVertex), pts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1274,8 +1295,10 @@ void main() {
 			{
 				maxMag = std::max(maxMag, d.Length());
 			}
-			std::vector<ColoredVertex> lineVerts;
-			std::vector<ColoredVertex> coneVerts;
+			auto& lineVerts = state.scratchVerts;
+			auto& coneVerts = state.scratchVerts2;
+			lineVerts.clear();
+			coneVerts.clear();
 			lineVerts.reserve(q.origins.size() * 2U);
 			coneVerts.reserve(q.origins.size() * 18U);
 			constexpr int kConeSides = 6;
@@ -1322,7 +1345,7 @@ void main() {
 			state.lineVbo.Bind();
 			if (!lineVerts.empty())
 			{
-				state.lineVbo.Allocate(lineVerts.size() * sizeof(ColoredVertex), lineVerts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(lineVerts.size() * sizeof(ColoredVertex), lineVerts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1333,7 +1356,7 @@ void main() {
 			}
 			if (!coneVerts.empty())
 			{
-				state.lineVbo.Allocate(coneVerts.size() * sizeof(ColoredVertex), coneVerts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(coneVerts.size() * sizeof(ColoredVertex), coneVerts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1351,7 +1374,8 @@ void main() {
 			{
 				continue;
 			}
-			std::vector<ColoredVertex> verts;
+			auto& verts = state.scratchVerts;
+			verts.clear();
 			verts.reserve(nTris * 3U);
 			const double zSpan = std::abs(_axes._zLim.Span()) > 1e-12 ? _axes._zLim.Span() : 1.0;
 			const Vec3 lightDir = Vec3 { 0.45f, -0.55f, 0.75f }.Normalized();
@@ -1389,7 +1413,7 @@ void main() {
 				state.lineProg.SetMat4("uViewProj", vp);
 				state.lineVao.Bind();
 				state.lineVbo.Bind();
-				state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1408,7 +1432,8 @@ void main() {
 			{
 				continue;
 			}
-			std::vector<ColoredVertex> verts;
+			auto& verts = state.scratchVerts;
+			verts.clear();
 			verts.reserve(c3.segVerts.size());
 			const std::size_t nSegs = c3.segVerts.size() / 2U;
 			for (std::size_t s = 0; s < nSegs; ++s)
@@ -1469,7 +1494,7 @@ void main() {
 			state.lineProg.SetMat4("uViewProj", vp);
 			state.lineVao.Bind();
 			state.lineVbo.Bind();
-			state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
+			state.lineVbo.UploadOrGrow(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
 			gl.EnableVertexAttribArray(0);
 			gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 			gl.EnableVertexAttribArray(1);
@@ -1479,118 +1504,36 @@ void main() {
 			gl.DrawArrays(Gpu::GlLines, 0, static_cast<Gpu::GLsizei>(verts.size()));
 		}
 
-		// 7. Slice3D (Orthogonal X/Y/Z Slice Planes through 3D Volumes)
+		// 7. Unified GPU Slice3D (Host, Zero-Copy GlCudaVolume & Tier-1 CUDA Tensor — 3 quads w/ trilinear shader)
 		for (const auto& sl : _axes._slices3)
 		{
-			const double vSpan = std::abs(sl.valueRange.Span()) > 1e-12 ? sl.valueRange.Span() : 1.0;
-			const auto atVol = [&](const std::size_t r, const std::size_t c, const std::size_t s) noexcept -> float
-			{
-				const double val = sl.volume[((s * sl.rows) + r) * sl.cols + c];
-				return static_cast<float>(std::clamp((val - sl.valueRange.min) / vSpan, 0.0, 1.0));
-			};
-
-			std::vector<ColoredVertex> verts;
-			const float alpha = sl.opts.alpha;
-			const auto pushQuad = [&](const Vec3 p0, const float t0, const Vec3 p1, const float t1, const Vec3 p2, const float t2, const Vec3 p3, const float t3)
-			{
-				const Color4 c0 = SampleColormap(_opts.colormap, t0);
-				const Color4 c1 = SampleColormap(_opts.colormap, t1);
-				const Color4 c2 = SampleColormap(_opts.colormap, t2);
-				const Color4 c3 = SampleColormap(_opts.colormap, t3);
-				verts.push_back({ p0.x, p0.y, p0.z, c0.r, c0.g, c0.b, alpha });
-				verts.push_back({ p1.x, p1.y, p1.z, c1.r, c1.g, c1.b, alpha });
-				verts.push_back({ p2.x, p2.y, p2.z, c2.r, c2.g, c2.b, alpha });
-				verts.push_back({ p0.x, p0.y, p0.z, c0.r, c0.g, c0.b, alpha });
-				verts.push_back({ p2.x, p2.y, p2.z, c2.r, c2.g, c2.b, alpha });
-				verts.push_back({ p3.x, p3.y, p3.z, c3.r, c3.g, c3.b, alpha });
-			};
-
-			// Z slice plane
-			if (sl.opts.sliceZ.has_value())
-			{
-				const double fz = std::clamp(*sl.opts.sliceZ, 0.0, 1.0);
-				const auto sIdx = static_cast<std::size_t>(fz * static_cast<double>(sl.slices - 1));
-				const float zBox = -1.0f + (2.0f * static_cast<float>(fz));
-				for (std::size_t r = 0; r + 1 < sl.rows; ++r)
-				{
-					const float y0 = -1.0f + (2.0f * static_cast<float>(r) / static_cast<float>(sl.rows - 1));
-					const float y1 = -1.0f + (2.0f * static_cast<float>(r + 1) / static_cast<float>(sl.rows - 1));
-					for (std::size_t c = 0; c + 1 < sl.cols; ++c)
-					{
-						const float x0 = -1.0f + (2.0f * static_cast<float>(c) / static_cast<float>(sl.cols - 1));
-						const float x1 = -1.0f + (2.0f * static_cast<float>(c + 1) / static_cast<float>(sl.cols - 1));
-						pushQuad({ x0, y0, zBox }, atVol(r, c, sIdx), { x1, y0, zBox }, atVol(r, c + 1, sIdx),
-								 { x1, y1, zBox }, atVol(r + 1, c + 1, sIdx), { x0, y1, zBox }, atVol(r + 1, c, sIdx));
-					}
-				}
-			}
-
-			// X slice plane
-			if (sl.opts.sliceX.has_value())
-			{
-				const double fx = std::clamp(*sl.opts.sliceX, 0.0, 1.0);
-				const auto cIdx = static_cast<std::size_t>(fx * static_cast<double>(sl.cols - 1));
-				const float xBox = -1.0f + (2.0f * static_cast<float>(fx));
-				for (std::size_t s = 0; s + 1 < sl.slices; ++s)
-				{
-					const float z0 = -1.0f + (2.0f * static_cast<float>(s) / static_cast<float>(sl.slices - 1));
-					const float z1 = -1.0f + (2.0f * static_cast<float>(s + 1) / static_cast<float>(sl.slices - 1));
-					for (std::size_t r = 0; r + 1 < sl.rows; ++r)
-					{
-						const float y0 = -1.0f + (2.0f * static_cast<float>(r) / static_cast<float>(sl.rows - 1));
-						const float y1 = -1.0f + (2.0f * static_cast<float>(r + 1) / static_cast<float>(sl.rows - 1));
-						pushQuad({ xBox, y0, z0 }, atVol(r, cIdx, s), { xBox, y1, z0 }, atVol(r + 1, cIdx, s),
-								 { xBox, y1, z1 }, atVol(r + 1, cIdx, s + 1), { xBox, y0, z1 }, atVol(r, cIdx, s + 1));
-					}
-				}
-			}
-
-			// Y slice plane
-			if (sl.opts.sliceY.has_value())
-			{
-				const double fy = std::clamp(*sl.opts.sliceY, 0.0, 1.0);
-				const auto rIdx = static_cast<std::size_t>(fy * static_cast<double>(sl.rows - 1));
-				const float yBox = -1.0f + (2.0f * static_cast<float>(fy));
-				for (std::size_t s = 0; s + 1 < sl.slices; ++s)
-				{
-					const float z0 = -1.0f + (2.0f * static_cast<float>(s) / static_cast<float>(sl.slices - 1));
-					const float z1 = -1.0f + (2.0f * static_cast<float>(s + 1) / static_cast<float>(sl.slices - 1));
-					for (std::size_t c = 0; c + 1 < sl.cols; ++c)
-					{
-						const float x0 = -1.0f + (2.0f * static_cast<float>(c) / static_cast<float>(sl.cols - 1));
-						const float x1 = -1.0f + (2.0f * static_cast<float>(c + 1) / static_cast<float>(sl.cols - 1));
-						pushQuad({ x0, yBox, z0 }, atVol(rIdx, c, s), { x1, yBox, z0 }, atVol(rIdx, c + 1, s),
-								 { x1, yBox, z1 }, atVol(rIdx, c + 1, s + 1), { x0, yBox, z1 }, atVol(rIdx, c, s + 1));
-					}
-				}
-			}
-
-			if (!verts.empty())
-			{
-				state.lineProg.Use();
-				state.lineProg.SetMat4("uViewProj", vp);
-				state.lineVao.Bind();
-				state.lineVbo.Bind();
-				state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
-				gl.EnableVertexAttribArray(0);
-				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
-				gl.EnableVertexAttribArray(1);
-				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-				gl.VertexAttribPointer(1, 4, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), reinterpret_cast<const void*>(3 * sizeof(float)));
-				gl.PolygonMode(Gpu::GlFrontAndBack, Gpu::GlFill);
-				gl.DrawArrays(Gpu::GlTriangles, 0, static_cast<Gpu::GLsizei>(verts.size()));
-			}
-		}
-
-		// 7b. GPU Slice3D (Zero-Copy GlCudaVolume & Tier-1 CUDA Tensor)
-		for (const auto& sl : _axes._slices3Gpu)
-		{
-			const bool useFp64 = sl.isFp64 && state.hasSlice3DFp64Shader;
-			if ((!useFp64 && !state.hasSlice3DShader) || sl.glBufferId == 0)
+			const bool useFp64 = sl.isGlZeroCopy && sl.isFp64 && state.hasSlice3DFp64Shader;
+			if (!useFp64 && !state.hasSlice3DShader)
 			{
 				continue;
 			}
-			std::vector<Vec3> quadVerts;
+			std::uint32_t ssboId = 0;
+			if (sl.isGlZeroCopy)
+			{
+				ssboId = sl.glBufferId;
+				gl.MemoryBarrier(Gpu::GlShaderStorageBarrierBit | Gpu::GlBufferUpdateBarrierBit);
+			}
+			else
+			{
+				if (sl.hostFloats.empty())
+				{
+					continue;
+				}
+				state.hostVolSsbo.UploadOrGrow(sl.hostFloats.size() * sizeof(float), sl.hostFloats.data(), Gpu::GlStreamDraw);
+				ssboId = state.hostVolSsbo.Id();
+			}
+			if (ssboId == 0)
+			{
+				continue;
+			}
+
+			auto& quadVerts = state.scratchVec3;
+			quadVerts.clear();
 			if (sl.opts.sliceZ.has_value())
 			{
 				const float z = -1.0f + (2.0f * static_cast<float>(std::clamp(*sl.opts.sliceZ, 0.0, 1.0)));
@@ -1625,8 +1568,7 @@ void main() {
 			{
 				continue;
 			}
-			gl.MemoryBarrier(Gpu::GlShaderStorageBarrierBit | Gpu::GlBufferUpdateBarrierBit);
-			gl.BindBufferBase(Gpu::GlShaderStorageBuffer, 0, sl.glBufferId);
+			gl.BindBufferBase(Gpu::GlShaderStorageBuffer, 0, ssboId);
 			Gpu::GlShaderProgram& prog = useFp64 ? state.slice3DProgF64 : state.slice3DProgF32;
 			prog.Use();
 			prog.SetMat4("uViewProj", vp);
@@ -1643,8 +1585,7 @@ void main() {
 
 			state.cmapTex.Bind(0);
 			state.lineVao.Bind();
-			state.lineVbo.Bind();
-			state.lineVbo.Allocate(quadVerts.size() * sizeof(Vec3), quadVerts.data(), Gpu::GlStreamDraw);
+			state.lineVbo.UploadOrGrow(quadVerts.size() * sizeof(Vec3), quadVerts.data(), Gpu::GlStreamDraw);
 			gl.EnableVertexAttribArray(0);
 			gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(Vec3), nullptr);
 			gl.PolygonMode(Gpu::GlFrontAndBack, Gpu::GlFill);
@@ -1672,7 +1613,7 @@ void main() {
 					continue;
 				}
 				state.hostVolSsbo.Bind();
-				state.hostVolSsbo.Allocate(vol.hostFloats.size() * sizeof(float), vol.hostFloats.data(), Gpu::GlStreamDraw);
+				state.hostVolSsbo.UploadOrGrow(vol.hostFloats.size() * sizeof(float), vol.hostFloats.data(), Gpu::GlStreamDraw);
 				ssboId = state.hostVolSsbo.Id();
 			}
 			if (ssboId == 0)
@@ -1725,8 +1666,10 @@ void main() {
 			}
 			const std::size_t stride = std::max<std::size_t>(1, wf.opts.rowStride);
 			const double zSpan = std::abs(_axes._zLim.Span()) > 1e-12 ? _axes._zLim.Span() : 1.0;
-			std::vector<ColoredVertex> fillVerts;
-			std::vector<ColoredVertex> ridgeVerts;
+			auto& fillVerts = state.scratchVerts;
+			auto& ridgeVerts = state.scratchVerts2;
+			fillVerts.clear();
+			ridgeVerts.clear();
 			for (std::size_t r = 0; r < wf.rows; r += stride)
 			{
 				const float yBox = -1.0f + (2.0f * static_cast<float>(r) / static_cast<float>(wf.rows - 1));
@@ -1760,7 +1703,7 @@ void main() {
 			state.lineVbo.Bind();
 			if (!fillVerts.empty())
 			{
-				state.lineVbo.Allocate(fillVerts.size() * sizeof(ColoredVertex), fillVerts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(fillVerts.size() * sizeof(ColoredVertex), fillVerts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1771,7 +1714,7 @@ void main() {
 			}
 			if (!ridgeVerts.empty())
 			{
-				state.lineVbo.Allocate(ridgeVerts.size() * sizeof(ColoredVertex), ridgeVerts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(ridgeVerts.size() * sizeof(ColoredVertex), ridgeVerts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);
@@ -1796,7 +1739,8 @@ void main() {
 			const float hw = 0.5f * cellW * std::clamp(b3.opts.barWidth, 0.1f, 0.98f);
 			const float hh = 0.5f * cellH * std::clamp(b3.opts.barWidth, 0.1f, 0.98f);
 
-			std::vector<ColoredVertex> verts;
+			auto& verts = state.scratchVerts;
+			verts.clear();
 			verts.reserve(b3.rows * b3.cols * 36U);
 			const auto pushFace = [&](const Vec3 p0, const Vec3 p1, const Vec3 p2, const Vec3 p3, const Color4 c, const float shade)
 			{
@@ -1845,7 +1789,7 @@ void main() {
 				state.lineProg.SetMat4("uViewProj", vp);
 				state.lineVao.Bind();
 				state.lineVbo.Bind();
-				state.lineVbo.Allocate(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
+				state.lineVbo.UploadOrGrow(verts.size() * sizeof(ColoredVertex), verts.data(), Gpu::GlStreamDraw);
 				gl.EnableVertexAttribArray(0);
 				gl.VertexAttribPointer(0, 3, Gpu::GlFloat, Gpu::GlFalse, sizeof(ColoredVertex), nullptr);
 				gl.EnableVertexAttribArray(1);

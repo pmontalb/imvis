@@ -619,7 +619,8 @@ void main() {
 			if (isFp64 && !useFp64)
 			{
 				const auto* src = static_cast<const double*>(hostData);
-				std::vector<float> tmp(rows * cols);
+				static std::vector<float> tmp;
+				tmp.resize(rows * cols);
 				for (std::size_t r = 0; r < rows; ++r)
 				{
 					for (std::size_t c = 0; c < cols; ++c)
@@ -627,7 +628,7 @@ void main() {
 						tmp[(r * cols) + c] = static_cast<float>(src[(r * rowStride) + (c * colStride)]);
 					}
 				}
-				buf.Allocate(tmp.size() * sizeof(float), tmp.data(), Gpu::GlStreamDraw);
+				buf.UploadOrGrow(tmp.size() * sizeof(float), tmp.data(), Gpu::GlStreamDraw);
 				effectiveRowStride = cols;
 				effectiveColStride = 1;
 				return;
@@ -635,7 +636,7 @@ void main() {
 
 			const std::size_t elemSize = useFp64 ? sizeof(double) : sizeof(float);
 			const std::size_t maxIdx = ((rows - 1) * rowStride) + ((cols - 1) * colStride) + 1;
-			buf.Allocate(maxIdx * elemSize, hostData, Gpu::GlStreamDraw);
+			buf.UploadOrGrow(maxIdx * elemSize, hostData, Gpu::GlStreamDraw);
 			effectiveRowStride = rowStride;
 			effectiveColStride = colStride;
 		}
@@ -1139,7 +1140,8 @@ void main() {
 		};
 
 		const std::size_t nCells = (rows - 1) * (cols - 1);
-		std::vector<PColorVertex> verts;
+		static std::vector<PColorVertex> verts;
+		verts.clear();
 		verts.reserve(nCells * 6U);
 
 		const bool isInterp = (opts.shading == ShadingMode::Interp);
@@ -1196,7 +1198,7 @@ void main() {
 
 		shared.meshVao.Bind();
 		shared.meshVbo.Bind();
-		shared.meshVbo.Allocate(verts.size() * sizeof(PColorVertex), verts.data(), Gpu::GlStreamDraw);
+		shared.meshVbo.UploadOrGrow(verts.size() * sizeof(PColorVertex), verts.data(), Gpu::GlStreamDraw);
 		gl.EnableVertexAttribArray(0);
 		gl.VertexAttribPointer(0, 2, Gpu::GlFloat, Gpu::GlFalse, sizeof(PColorVertex), nullptr);
 		gl.EnableVertexAttribArray(1);
@@ -1209,7 +1211,8 @@ void main() {
 		if (opts.shading == ShadingMode::Faceted)
 		{
 			// Draw crisp quad boundaries (only cell edges, not triangle diagonals)
-			std::vector<PColorVertex> edgeVerts;
+			static std::vector<PColorVertex> edgeVerts;
+			edgeVerts.clear();
 			edgeVerts.reserve(nCells * 8U);
 			for (std::size_t r = 0; r + 1 < rows; ++r)
 			{
@@ -1231,7 +1234,7 @@ void main() {
 			}
 			shared.pcolorMesh.SetInt("uUseOverride", 1);
 			shared.pcolorMesh.SetColor("uOverrideColor", opts.edgeColor);
-			shared.meshVbo.Allocate(edgeVerts.size() * sizeof(PColorVertex), edgeVerts.data(), Gpu::GlStreamDraw);
+			shared.meshVbo.UploadOrGrow(edgeVerts.size() * sizeof(PColorVertex), edgeVerts.data(), Gpu::GlStreamDraw);
 			gl.LineWidth(1.0f);
 			gl.DrawArrays(Gpu::GlLines, 0, static_cast<Gpu::GLsizei>(edgeVerts.size()));
 		}

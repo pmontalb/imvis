@@ -9,6 +9,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ImVis::Gpu
 {
@@ -29,6 +31,7 @@ namespace ImVis::Gpu
 
 		void Allocate(std::size_t sizeBytes, const void* data = nullptr, GLenum usage = GlDynamicDraw) noexcept;
 		void Upload(std::size_t offsetBytes, std::size_t sizeBytes, const void* data) noexcept;
+		void UploadOrGrow(std::size_t sizeBytes, const void* data, GLenum usage = GlDynamicDraw) noexcept;
 		void Bind() const noexcept;
 		void BindBase(GLuint bindingIndex) const noexcept;
 
@@ -90,7 +93,10 @@ namespace ImVis::Gpu
 		[[nodiscard]] bool Valid() const noexcept { return _program != 0; }
 
 	private:
+		[[nodiscard]] GLint UniformLocation(const char* name) const noexcept;
+
 		GLuint _program = 0;
+		mutable std::vector<std::pair<std::string, GLint>> _uniformCache {};
 	};
 
 	class GlColormapTexture
