@@ -10,7 +10,7 @@ option(IMVIS_INSTALL "Enable CMake install and find_package(ImVis) export rules"
 set(IMVIS_USE_GLFW "AUTO" CACHE STRING "Enable GLFW windowing backend (AUTO, ON, OFF)")
 set_property(CACHE IMVIS_USE_GLFW PROPERTY STRINGS AUTO ON OFF)
 
-set(IMVIS_LINEAR_ALGEBRA_DIR "" CACHE PATH "Path to LinearAlgebra repository (auto-detected if sibling ../LinearAlgebra exists)")
+set(IMVIS_LINEAR_ALGEBRA_DIR "" CACHE PATH "Path to LinearAlgebra repository (defaults to submodules/LinearAlgebra)")
 
 if (IMVIS_USE_CUDA)
 	set(LANGUAGES_USE_CUDA ON)
@@ -69,8 +69,6 @@ if (IMVIS_USE_LINEAR_ALGEBRA)
 		if (NOT IMVIS_LINEAR_ALGEBRA_DIR)
 			if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/submodules/LinearAlgebra/CMakeLists.txt")
 				set(_la_dir "${CMAKE_CURRENT_SOURCE_DIR}/submodules/LinearAlgebra")
-			elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../LinearAlgebra/CMakeLists.txt")
-				get_filename_component(_la_dir "${CMAKE_CURRENT_SOURCE_DIR}/../LinearAlgebra" ABSOLUTE)
 			endif ()
 		else ()
 			set(_la_dir "${IMVIS_LINEAR_ALGEBRA_DIR}")
