@@ -4,6 +4,7 @@
 #include "ImVis/Core/Types.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
 
@@ -17,6 +18,7 @@ namespace ImVis
 		int width = 1440;
 		int height = 900;
 		bool vsync = true;
+		bool visible = true;
 		bool enableDocking = true;
 		bool enableMultiViewports = false;
 		int msaaSamples = 4;
@@ -48,12 +50,14 @@ namespace ImVis
 		[[nodiscard]] bool IsValid() const noexcept { return _window != nullptr; }
 		void SetTheme(const Theme& theme) noexcept;
 		void RequestClose() noexcept;
+		void RequestScreenshot(std::filesystem::path path);
 
 		void Run(const std::function<void(const FrameContext&)>& onFrame);
 
 	private:
 		GLFWwindow* _window = nullptr;
 		AppConfig _config {};
+		std::filesystem::path _pendingScreenshot {};
 #if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
 		bool _imguiInitialized = false;
 		bool _implotInitialized = false;

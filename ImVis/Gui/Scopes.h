@@ -606,6 +606,15 @@ namespace ImVis
 		}
 	}
 
+	template<std::invocable FnT>
+	void TabItem(const std::string_view label, const bool forceSelected, FnT&& body)
+	{
+		if (const auto scope = TabItemScope(label, forceSelected ? ImGuiTabItemFlags_SetSelected : 0))
+		{
+			std::forward<FnT>(body)();
+		}
+	}
+
 	template<std::invocable<const TableScope&> FnT>
 	void Table(const std::string_view id, const int columns, const TableOptions& opts, FnT&& body)
 	{

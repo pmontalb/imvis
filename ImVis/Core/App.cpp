@@ -1,5 +1,6 @@
 #include "ImVis/Core/App.h"
 #include "ImVis/Core/Colormaps.h"
+#include "ImVis/Core/Export.h"
 #include "ImVis/Core/ThirdParty.h"
 #include "ImVis/Gpu/GlLoader.h"
 
@@ -45,6 +46,7 @@ namespace ImVis
 		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
 		glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 		glfwWindowHint(GLFW_SAMPLES, _config.msaaSamples);
+		glfwWindowHint(GLFW_VISIBLE, _config.visible ? GLFW_TRUE : GLFW_FALSE);
 
 		_window = glfwCreateWindow(_config.width, _config.height, _config.title.c_str(), nullptr, nullptr);
 		if (_window == nullptr)
@@ -137,6 +139,11 @@ namespace ImVis
 #endif
 	}
 
+	void App::RequestScreenshot(std::filesystem::path path)
+	{
+		_pendingScreenshot = std::move(path);
+	}
+
 	void App::Run(const std::function<void(const FrameContext&)>& onFrame)
 	{
 #if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
@@ -190,6 +197,16 @@ namespace ImVis
 			}
 
 			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+			if (!_pendingScreenshot.empty())
+			{
+				const bool saved = SaveFig(_pendingScreenshot, fbWidth, fbHeight);
+				if (!saved)
+				{
+					std::fprintf(stderr, "ImVis::App: Failed to save screenshot to %s\n", _pendingScreenshot.string().c_str());
+				}
+				_pendingScreenshot.clear();
+			}
 
 			if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0)
 			{
