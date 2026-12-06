@@ -55,8 +55,8 @@ namespace ImVis
 	//
 	// Owns an OpenGL GL_SHADER_STORAGE_BUFFER registered with CUDA via
 	// cudaGraphicsGLRegisterBuffer. Calling MapCuda(stream) returns an RAII
-	// guard exposing a native la::VectorView<T, la::Provider::cuBlas> or
-	// la::DenseMatrixView<T, la::Provider::cuBlas, Layout> pointing directly
+	// guard exposing a native la::VectorView<T, la::MemoryDomain::Device> or
+	// la::DenseMatrixView<T, la::MemoryDomain::Device, Layout> pointing directly
 	// into the OpenGL buffer's VRAM!
 	// =========================================================================
 
@@ -99,14 +99,14 @@ namespace ImVis
 		[[nodiscard]] std::size_t Size() const noexcept { return _size; }
 
 	#if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
-		[[nodiscard]] la::VectorView<T, la::Provider::cuBlas, la::Dynamic, 1> View() noexcept
+		[[nodiscard]] la::VectorView<T, la::MemoryDomain::Device, la::Dynamic, 1> View() noexcept
 		{
-			return la::VectorView<T, la::Provider::cuBlas, la::Dynamic, 1>(_devicePtr, _size);
+			return la::VectorView<T, la::MemoryDomain::Device, la::Dynamic, 1>(_devicePtr, _size);
 		}
 
-		[[nodiscard]] la::VectorView<const T, la::Provider::cuBlas, la::Dynamic, 1> ConstView() const noexcept
+		[[nodiscard]] la::VectorView<const T, la::MemoryDomain::Device, la::Dynamic, 1> ConstView() const noexcept
 		{
-			return la::VectorView<const T, la::Provider::cuBlas, la::Dynamic, 1>(_devicePtr, _size);
+			return la::VectorView<const T, la::MemoryDomain::Device, la::Dynamic, 1>(_devicePtr, _size);
 		}
 	#endif
 
@@ -160,14 +160,14 @@ namespace ImVis
 
 		[[nodiscard]] auto View() noexcept
 		{
-			return la::DenseMatrixView<T, la::Provider::cuBlas, LaLayout, la::Dynamic, la::Dynamic,
+			return la::DenseMatrixView<T, la::MemoryDomain::Device, LaLayout, la::Dynamic, la::Dynamic,
 									   LaLayout == la::MatrixLayout::ColumnMajor ? std::size_t { 1 } : la::Dynamic,
 									   LaLayout == la::MatrixLayout::RowMajor ? std::size_t { 1 } : la::Dynamic>(_devicePtr, _rows, _cols);
 		}
 
 		[[nodiscard]] auto ConstView() const noexcept
 		{
-			return la::DenseMatrixView<const T, la::Provider::cuBlas, LaLayout, la::Dynamic, la::Dynamic,
+			return la::DenseMatrixView<const T, la::MemoryDomain::Device, LaLayout, la::Dynamic, la::Dynamic,
 									   LaLayout == la::MatrixLayout::ColumnMajor ? std::size_t { 1 } : la::Dynamic,
 									   LaLayout == la::MatrixLayout::RowMajor ? std::size_t { 1 } : la::Dynamic>(_devicePtr, _rows, _cols);
 		}
