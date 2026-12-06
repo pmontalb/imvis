@@ -94,7 +94,7 @@ int main()
 	// Build a 2D 5-point Poisson Laplacian CSR sparse matrix (6x6 grid -> 36x36 matrix) for Spy(A)
 	constexpr std::size_t kLapN = 6;
 	constexpr std::size_t kLapDim = kLapN * kLapN;
-	using CsrMatT = la::SparseMatrix<double, la::host::defaultHostProvider, la::SparseFormat::CSR>;
+	using CsrMatT = la::SparseMatrix<double, la::host::defaultHostDomain, la::SparseFormat::CSR>;
 	std::vector<CsrMatT::SparseKeyValueTriple> lapTriples;
 	for (std::size_t r = 0; r < kLapN; ++r)
 	{
@@ -139,19 +139,19 @@ int main()
 	constexpr std::size_t kPColorR = 24;
 	constexpr std::size_t kPColorT = 40;
 #if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> peaksMat(kGridN, kGridN);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> waveMat(kGridN, kGridN);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> uField(kGridN, kGridN);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> vField(kGridN, kGridN);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> peaksMat(kGridN, kGridN);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> waveMat(kGridN, kGridN);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> uField(kGridN, kGridN);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> vField(kGridN, kGridN);
 	// Curvilinear annular polar mesh for MATLAB-style pcolor(X, Y, C)
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> pcolorX(kPColorR, kPColorT);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> pcolorY(kPColorR, kPColorT);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> pcolorC(kPColorR, kPColorT);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> pcolorX(kPColorR, kPColorT);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> pcolorY(kPColorR, kPColorT);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> pcolorC(kPColorR, kPColorT);
 	// Non-uniform Chebyshev-stretched rectangular mesh for pcolor(xVec, yVec, C)
 	constexpr std::size_t kRectN = 32;
 	std::vector<double> rectX(kRectN);
 	std::vector<double> rectY(kRectN);
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> rectC(kRectN, kRectN);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> rectC(kRectN, kRectN);
 	for (std::size_t i = 0; i < kRectN; ++i)
 	{
 		const double cheb = -3.0 * std::cos((kPi * static_cast<double>(i)) / static_cast<double>(kRectN - 1));
@@ -344,7 +344,7 @@ int main()
 		if (i % 4 == 1 || i % 5 == 0) { eventsCh3.push_back(t + 0.05); }
 	}
 #if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> bar3Mat(5, 6);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> bar3Mat(5, 6);
 	for (std::size_t r = 0; r < 5; ++r)
 	{
 		for (std::size_t c = 0; c < 6; ++c)
@@ -376,10 +376,39 @@ int main()
 	double speed = 1.2;
 	double animPhase = 0.0;
 
+	int gifFps = 25;
 	std::string exportStatus {};
 
 	app.Run([&](const ImVis::FrameContext& frame)
 	{
+		const auto exportPng = [&]()
+		{
+			const bool ok = ImVis::SaveFig("imvis_gallery.png", frame.framebufferWidth, frame.framebufferHeight);
+			exportStatus = ok ? "Saved imvis_gallery.png" : "Export failed";
+		};
+		const auto toggleGifRecording = [&]()
+		{
+			if (app.IsRecording())
+			{
+				const std::size_t frames = app.RecordedFrameCount();
+				app.StopRecording();
+				exportStatus = "Saved imvis_gallery.gif (" + std::to_string(frames) + " frames)";
+			}
+			else
+			{
+				app.StartRecording("imvis_gallery.gif", gifFps);
+				exportStatus = "Recording imvis_gallery.gif...";
+			}
+		};
+
+		if (ImVis::IsShortcutPressed(ImGuiKey_S))
+		{
+			exportPng();
+		}
+		if (ImVis::IsShortcutPressed(ImGuiKey_R) || ImVis::IsKeyPressed(ImGuiKey_F9))
+		{
+			toggleGifRecording();
+		}
 		if (animate)
 		{
 			animPhase += frame.deltaSeconds * speed;
@@ -401,8 +430,7 @@ int main()
 			{
 				if (ImVis::MenuItem("Export PNG (imvis_gallery.png)", "Ctrl+S"))
 				{
-					const bool ok = ImVis::SaveFig("imvis_gallery.png", frame.framebufferWidth, frame.framebufferHeight);
-					exportStatus = ok ? "Saved imvis_gallery.png" : "Export failed";
+					exportPng();
 				}
 				if (ImVis::MenuItem("Export Vector SVG (imvis_plot.svg)"))
 				{
@@ -414,6 +442,10 @@ int main()
 						.Plot(xLine, yDashed, "--C1", { .label = "cos(x)" });
 					const bool ok = svg.Save("imvis_plot.svg");
 					exportStatus = ok ? "Saved imvis_plot.svg" : "SVG export failed";
+				}
+				if (ImVis::MenuItem(app.IsRecording() ? "Stop GIF Recording" : "Record GIF (imvis_gallery.gif)", "Ctrl+R / F9"))
+				{
+					toggleGifRecording();
 				}
 				ImVis::Separator();
 				if (ImVis::MenuItem("Quit", "Alt+F4"))
@@ -494,6 +526,17 @@ int main()
 			if (ImVis::Button("Top XY"))
 			{
 				camSurf = ImVis::Camera3D::View(0.0f, 89.0f, 3.2f);
+			}
+
+			ImVis::SeparatorText("Capture / Export");
+			ImVis::Slider("GIF FPS", gifFps, 1, 60);
+			if (ImVis::Button(app.IsRecording() ? "Stop GIF Recording (Ctrl+R)" : "Record GIF (Ctrl+R)"))
+			{
+				toggleGifRecording();
+			}
+			if (app.IsRecording())
+			{
+				ImVis::TextColored(ImVis::Color4::Red(), "REC: " + std::to_string(app.RecordedFrameCount()) + " frames");
 			}
 		});
 

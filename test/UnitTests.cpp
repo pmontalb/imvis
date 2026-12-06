@@ -119,7 +119,7 @@ TEST(DataAdaptersTest, Cpp23MdSpan2DZeroCopy)
 #if defined(IMVIS_HAS_LINEAR_ALGEBRA) && IMVIS_HAS_LINEAR_ALGEBRA
 TEST(DataAdaptersTest, LinearAlgebraVectorAndMatrixZeroCopy)
 {
-	la::Vector<double, la::host::defaultHostProvider> v(5);
+	la::Vector<double, la::host::defaultHostDomain> v(5);
 	v.LinSpace(0.0, 4.0);
 	const auto sv = ImVis::Data::ToSeries1D(v);
 	EXPECT_EQ(sv.count, 5U);
@@ -127,7 +127,7 @@ TEST(DataAdaptersTest, LinearAlgebraVectorAndMatrixZeroCopy)
 	EXPECT_TRUE(sv.IsHost());
 	EXPECT_NEAR(sv.AtHost(2), 2.0, 1e-12);
 
-	la::RowWiseMatrix<double, la::host::defaultHostProvider> m(3, 4);
+	la::RowWiseMatrix<double, la::host::defaultHostDomain> m(3, 4);
 	for (std::size_t r = 0; r < 3; ++r)
 	{
 		for (std::size_t c = 0; c < 4; ++c)
@@ -353,4 +353,54 @@ TEST(ZeroCopyPolicyTest, StoresAndRestoresGlobalPolicy)
 	EXPECT_EQ(ImVis::GlobalZeroCopyPolicy(), ImVis::ZeroCopyPolicy::StrictAssert);
 	ImVis::SetZeroCopyPolicy(prev);
 	EXPECT_EQ(ImVis::GlobalZeroCopyPolicy(), prev);
+}
+
+TEST(ExportTest, WritesValidMultiFrameAnimatedGif89a)
+{
+	constexpr int w = 16;
+	constexpr int h = 12;
+	const std::filesystem::path outPath = std::filesystem::temp_directory_path() / "imvis_unit_test_export.gif";
+	std::filesystem::remove(outPath);
+
+	ImVis::GifRecorder recorder;
+	ASSERT_TRUE(recorder.Begin(outPath, w, h, 25, 0));
+	EXPECT_TRUE(recorder.IsRecording());
+
+	std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w * h * 4), 0U);
+	for (int f = 0; f < 3; ++f)
+	{
+		for (int y = 0; y < h; ++y)
+		{
+			for (int x = 0; x < w; ++x)
+			{
+				const std::size_t idx = static_cast<std::size_t>((y * w + x) * 4);
+				rgba[idx] = static_cast<std::uint8_t>((x * 16 + f * 40) & 255);
+				rgba[idx + 1U] = static_cast<std::uint8_t>((y * 20 + f * 30) & 255);
+				rgba[idx + 2U] = static_cast<std::uint8_t>((f * 80) & 255);
+				rgba[idx + 3U] = 255U;
+			}
+		}
+		ASSERT_TRUE(recorder.AddFrameRgba(rgba, w, h));
+	}
+	EXPECT_EQ(recorder.FrameCount(), 3U);
+	ASSERT_TRUE(recorder.End());
+	EXPECT_FALSE(recorder.IsRecording());
+
+	std::ifstream ifs(outPath, std::ios::binary);
+	ASSERT_TRUE(ifs.is_open());
+	const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+	ASSERT_GT(bytes.size(), 800U);
+	EXPECT_EQ(bytes[0], 'G');
+	EXPECT_EQ(bytes[1], 'I');
+	EXPECT_EQ(bytes[2], 'F');
+	EXPECT_EQ(bytes[3], '8');
+	EXPECT_EQ(bytes[4], '9');
+	EXPECT_EQ(bytes[5], 'a');
+	EXPECT_EQ(bytes.back(), 0x3BU);
+
+	const std::string asStr(bytes.begin(), bytes.end());
+	EXPECT_NE(asStr.find("NETSCAPE2.0"), std::string::npos);
+
+	ifs.close();
+	std::filesystem::remove(outPath);
 }

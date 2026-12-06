@@ -155,28 +155,39 @@ namespace ImVis
 		return ofs.good();
 	}
 
+	namespace
+	{
+		[[nodiscard]] bool CaptureFramebufferRgba(const int x, const int y, const int width, const int height, std::vector<std::uint8_t>& topDownOut)
+		{
+			if (!Gpu::IsGlLoaded() || Gpu::Gl().ReadPixels == nullptr || width <= 0 || height <= 0)
+			{
+				return false;
+			}
+			const auto w = static_cast<std::size_t>(width);
+			const auto h = static_cast<std::size_t>(height);
+			const std::size_t rowBytes = w * 4U;
+			std::vector<std::uint8_t> bottomUp(h * rowBytes);
+			Gpu::Gl().ReadPixels(x, y, width, height, Gpu::GlRgba, Gpu::GlUnsignedByte, bottomUp.data());
+
+			// Flip vertically from OpenGL bottom-left origin to top-left origin
+			std::vector<std::uint8_t> flipped(h * rowBytes);
+			for (std::size_t row = 0; row < h; ++row)
+			{
+				const std::size_t srcRow = (h - 1U - row) * rowBytes;
+				const std::size_t dstRow = row * rowBytes;
+				std::copy_n(bottomUp.data() + srcRow, rowBytes, flipped.data() + dstRow);
+			}
+			topDownOut = std::move(flipped);
+			return true;
+		}
+	}	 // namespace
+
 	bool SaveFig(const std::filesystem::path& path, const int x, const int y, const int width, const int height)
 	{
-		if (!Gpu::IsGlLoaded() || Gpu::Gl().ReadPixels == nullptr || width <= 0 || height <= 0)
+		std::vector<std::uint8_t> topDown;
+		if (!CaptureFramebufferRgba(x, y, width, height, topDown))
 		{
 			return false;
-		}
-		const auto w = static_cast<std::size_t>(width);
-		const auto h = static_cast<std::size_t>(height);
-		std::vector<std::uint8_t> bottomUp(w * h * 4U);
-		Gpu::Gl().ReadPixels(x, y, width, height, Gpu::GlRgba, Gpu::GlUnsignedByte, bottomUp.data());
-
-		// Flip vertically from OpenGL bottom-left origin to PNG top-left origin
-		std::vector<std::uint8_t> topDown(w * h * 4U);
-		const std::size_t rowBytes = w * 4U;
-		for (std::size_t row = 0; row < h; ++row)
-		{
-			const std::size_t srcRow = (h - 1U - row) * rowBytes;
-			const std::size_t dstRow = row * rowBytes;
-			for (std::size_t b = 0; b < rowBytes; ++b)
-			{
-				topDown[dstRow + b] = bottomUp[srcRow + b];
-			}
 		}
 		return WritePngRgba(path, width, height, topDown);
 	}
@@ -521,5 +532,342 @@ namespace ImVis
 		const std::string svg = ToSvgString();
 		ofs.write(svg.data(), static_cast<std::streamsize>(svg.size()));
 		return ofs.good();
+	}
+
+	namespace
+	{
+		void AppendLe16(std::vector<std::uint8_t>& out, const std::uint16_t v)
+		{
+			const std::array<std::uint8_t, 2> bytes {
+				static_cast<std::uint8_t>(v & 0xFFU),
+				static_cast<std::uint8_t>((v >> 8U) & 0xFFU)
+			};
+			out.insert(out.end(), bytes.begin(), bytes.end());
+		}
+
+		[[nodiscard]] std::uint8_t QuantizePixelTo256Palette(const std::uint8_t r, const std::uint8_t g, const std::uint8_t b, const std::size_t x,
+															 const std::size_t y) noexcept
+		{
+			// 4x4 Bayer ordered dither in [-16, +14]
+			static constexpr std::array<int, 16> kBayer4x4 {
+				-16, 0, -12, 4, 8, -8, 12, -4, -10, 6, -14, 2, 14, -2, 10, -6
+			};
+			const int dither = kBayer4x4[((y & 3U) << 2U) | (x & 3U)];
+
+			const auto clampByte = [](const int v) noexcept -> int { return std::clamp(v, 0, 255); };
+			const int dr = clampByte(static_cast<int>(r) + dither);
+			const int dg = clampByte(static_cast<int>(g) + dither);
+			const int db = clampByte(static_cast<int>(b) + dither);
+
+			// Near-grayscale pixels map to the 40-step grayscale ramp (indices 216..255)
+			const int maxC = std::max({ static_cast<int>(r), static_cast<int>(g), static_cast<int>(b) });
+			const int minC = std::min({ static_cast<int>(r), static_cast<int>(g), static_cast<int>(b) });
+			if (maxC - minC <= 10)
+			{
+				const int lum = clampByte((static_cast<int>(r) * 77 + static_cast<int>(g) * 150 + static_cast<int>(b) * 29 + 128) / 256 + (dither / 4));
+				const int grayIdx = std::clamp((lum * 39 + 127) / 255, 0, 39);
+				return static_cast<std::uint8_t>(216 + grayIdx);
+			}
+
+			// 6x6x6 RGB cube (indices 0..215)
+			const int ir = std::clamp((dr * 5 + 127) / 255, 0, 5);
+			const int ig = std::clamp((dg * 5 + 127) / 255, 0, 5);
+			const int ib = std::clamp((db * 5 + 127) / 255, 0, 5);
+			return static_cast<std::uint8_t>(ir * 36 + ig * 6 + ib);
+		}
+
+		void FlushGifSubBlock(std::vector<std::uint8_t>& out, std::vector<std::uint8_t>& subBlock)
+		{
+			if (!subBlock.empty())
+			{
+				const std::size_t sz = subBlock.size();
+				std::array<std::uint8_t, 256> block {};
+				block[0] = static_cast<std::uint8_t>(sz);
+				std::copy_n(subBlock.data(), sz, block.data() + 1U);
+				out.insert(out.end(), block.begin(), block.begin() + static_cast<std::ptrdiff_t>(sz + 1U));
+				subBlock.clear();
+			}
+		}
+
+		[[nodiscard]] std::vector<std::uint8_t> EncodeGifLzw8(const std::span<const std::uint8_t> indices)
+		{
+			constexpr std::uint16_t kMinCodeSize = 8U;
+			constexpr std::uint16_t kClearCode = 256U;
+			constexpr std::uint16_t kEoiCode = 257U;
+			constexpr std::uint16_t kMaxCode = 4095U;
+			constexpr std::size_t kHashSize = 8192U;
+
+			std::vector<std::uint8_t> out;
+			out.reserve(indices.size() / 2U + 32U);
+			out.push_back(static_cast<std::uint8_t>(kMinCodeSize));
+
+			std::vector<std::uint8_t> subBlock;
+			subBlock.reserve(256U);
+
+			std::uint32_t bitAccum = 0U;
+			int bitCount = 0;
+			int codeBits = 9;
+			const auto emitCode = [&](const std::uint16_t code)
+			{
+				bitAccum |= static_cast<std::uint32_t>(code) << bitCount;
+				bitCount += codeBits;
+				while (bitCount >= 8)
+				{
+					subBlock.push_back(static_cast<std::uint8_t>(bitAccum & 0xFFU));
+					if (subBlock.size() == 255U)
+					{
+						FlushGifSubBlock(out, subBlock);
+					}
+					bitAccum >>= 8U;
+					bitCount -= 8;
+				}
+			};
+
+			std::vector<std::uint32_t> hashKey(kHashSize, 0xFFFFFFFFU);
+			std::vector<std::uint16_t> hashCode(kHashSize, 0U);
+			std::uint16_t nextCode = 258U;
+
+			const auto resetDict = [&]()
+			{
+				std::fill(hashKey.begin(), hashKey.end(), 0xFFFFFFFFU);
+				nextCode = 258U;
+				codeBits = 9;
+			};
+
+			emitCode(kClearCode);
+			resetDict();
+
+			const std::uint8_t* const idxPtr = indices.data();
+			const std::size_t nIdx = indices.size();
+			if (nIdx > 0U)
+			{
+				std::uint16_t prefix = idxPtr[0];
+				for (std::size_t i = 1; i < nIdx; ++i)
+				{
+					const std::uint8_t ch = idxPtr[i];
+					const std::uint32_t key = (static_cast<std::uint32_t>(prefix) << 8U) | static_cast<std::uint32_t>(ch);
+					std::size_t slot = ((static_cast<std::size_t>(prefix) << 4U) ^ static_cast<std::size_t>(ch)) & (kHashSize - 1U);
+
+					bool found = false;
+					while (hashKey[slot] != 0xFFFFFFFFU)
+					{
+						if (hashKey[slot] == key)
+						{
+							prefix = hashCode[slot];
+							found = true;
+							break;
+						}
+						slot = (slot + 1U) & (kHashSize - 1U);
+					}
+
+					if (!found)
+					{
+						emitCode(prefix);
+						if (nextCode <= kMaxCode)
+						{
+							hashKey[slot] = key;
+							hashCode[slot] = nextCode++;
+							if (nextCode > (1U << codeBits) && codeBits < 12)
+							{
+								++codeBits;
+							}
+						}
+						else
+						{
+							emitCode(kClearCode);
+							resetDict();
+						}
+						prefix = ch;
+					}
+				}
+				emitCode(prefix);
+			}
+
+			emitCode(kEoiCode);
+			if (bitCount > 0)
+			{
+				subBlock.push_back(static_cast<std::uint8_t>(bitAccum & 0xFFU));
+			}
+			FlushGifSubBlock(out, subBlock);
+			out.push_back(0U); // Block terminator
+			return out;
+		}
+	}	 // namespace
+
+	GifRecorder::~GifRecorder() noexcept
+	{
+		if (_recording)
+		{
+			End();
+		}
+	}
+
+	bool GifRecorder::Begin(const std::filesystem::path& path, const int width, const int height, const int fps, const std::uint16_t loopCount)
+	{
+		if (_recording)
+		{
+			End();
+		}
+		if (width <= 0 || height <= 0 || width > 65535 || height > 65535 || fps <= 0)
+		{
+			return false;
+		}
+
+		_ofs.open(path, std::ios::binary | std::ios::trunc);
+		if (!_ofs.is_open())
+		{
+			return false;
+		}
+
+		_width = width;
+		_height = height;
+		_defaultDelayCs = std::max(2, (100 + fps / 2) / fps);
+		_frameCount = 0U;
+
+		std::vector<std::uint8_t> header;
+		header.reserve(800U);
+
+		// Header: GIF89a
+		header.insert(header.end(), { 'G', 'I', 'F', '8', '9', 'a' });
+
+		// Logical Screen Descriptor: 256-entry Global Color Table (packed = 0xF7)
+		AppendLe16(header, static_cast<std::uint16_t>(width));
+		AppendLe16(header, static_cast<std::uint16_t>(height));
+		header.push_back(0xF7U);
+		header.push_back(0x00U); // Background color index
+		header.push_back(0x00U); // Pixel aspect ratio
+
+		// Global Color Table: 216-color RGB cube + 40-level grayscale ramp
+		for (int ir = 0; ir < 6; ++ir)
+		{
+			for (int ig = 0; ig < 6; ++ig)
+			{
+				for (int ib = 0; ib < 6; ++ib)
+				{
+					header.push_back(static_cast<std::uint8_t>(ir * 51));
+					header.push_back(static_cast<std::uint8_t>(ig * 51));
+					header.push_back(static_cast<std::uint8_t>(ib * 51));
+				}
+			}
+		}
+		for (int g = 0; g < 40; ++g)
+		{
+			const auto v = static_cast<std::uint8_t>((g * 255 + 19) / 39);
+			header.push_back(v);
+			header.push_back(v);
+			header.push_back(v);
+		}
+
+		// Netscape 2.0 Application Extension for looping
+		header.insert(header.end(), { 0x21U, 0xFFU, 0x0BU, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0', 0x03U, 0x01U });
+		AppendLe16(header, loopCount);
+		header.push_back(0x00U);
+
+		// Writing raw bytes to std::ofstream requires const char* pointer.
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+		_ofs.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+		_recording = _ofs.good();
+		if (!_recording)
+		{
+			_ofs.close();
+		}
+		return _recording;
+	}
+
+	bool GifRecorder::AddFrameRgba(const std::span<const std::uint8_t> rgbaPixels, const int width, const int height, const int delayCentiseconds)
+	{
+		if (!_recording || width != _width || height != _height)
+		{
+			return false;
+		}
+		const auto w = static_cast<std::size_t>(width);
+		const auto h = static_cast<std::size_t>(height);
+		const std::size_t nPixels = w * h;
+		if (rgbaPixels.size() < nPixels * 4U)
+		{
+			return false;
+		}
+
+		_indexBuf.resize(nPixels);
+		const std::uint8_t* const rgbaPtr = rgbaPixels.data();
+		std::uint8_t* const idxOut = _indexBuf.data();
+		for (std::size_t y = 0; y < h; ++y)
+		{
+			const std::size_t rowOff = y * w;
+			for (std::size_t x = 0; x < w; ++x)
+			{
+				const std::size_t pix = rowOff + x;
+				const std::size_t pIdx = pix * 4U;
+				idxOut[pix] = QuantizePixelTo256Palette(rgbaPtr[pIdx], rgbaPtr[pIdx + 1U], rgbaPtr[pIdx + 2U], x, y);
+			}
+		}
+
+		const int delayCs = (delayCentiseconds >= 0) ? delayCentiseconds : _defaultDelayCs;
+		std::vector<std::uint8_t> frame;
+		frame.reserve(nPixels / 2U + 32U);
+
+		// Graphic Control Extension (disposal method 1: leave in place, no transparency)
+		frame.insert(frame.end(), { 0x21U, 0xF9U, 0x04U, 0x04U });
+		AppendLe16(frame, static_cast<std::uint16_t>(std::clamp(delayCs, 0, 65535)));
+		frame.push_back(0x00U); // Transparent color index (unused)
+		frame.push_back(0x00U); // Block terminator
+
+		// Image Descriptor (full canvas, no local color table, not interlaced)
+		frame.push_back(0x2CU);
+		AppendLe16(frame, 0U);
+		AppendLe16(frame, 0U);
+		AppendLe16(frame, static_cast<std::uint16_t>(width));
+		AppendLe16(frame, static_cast<std::uint16_t>(height));
+		frame.push_back(0x00U);
+
+		const std::vector<std::uint8_t> lzw = EncodeGifLzw8(_indexBuf);
+		frame.insert(frame.end(), lzw.begin(), lzw.end());
+
+		// Writing raw bytes to std::ofstream requires const char* pointer.
+		// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+		_ofs.write(reinterpret_cast<const char*>(frame.data()), static_cast<std::streamsize>(frame.size()));
+		if (!_ofs.good())
+		{
+			return false;
+		}
+		++_frameCount;
+		return true;
+	}
+
+	bool GifRecorder::CaptureFramebuffer(const int x, const int y, const int width, const int height, const int delayCentiseconds)
+	{
+		if (!_recording || !CaptureFramebufferRgba(x, y, width, height, _captureBuf))
+		{
+			return false;
+		}
+		return AddFrameRgba(_captureBuf, width, height, delayCentiseconds);
+	}
+
+	bool GifRecorder::CaptureFramebuffer(const int width, const int height, const int delayCentiseconds)
+	{
+		return CaptureFramebuffer(0, 0, width, height, delayCentiseconds);
+	}
+
+	bool GifRecorder::End() noexcept
+	{
+		if (!_recording)
+		{
+			return false;
+		}
+		bool ok = false;
+		try
+		{
+			const char trailer = 0x3B;
+			_ofs.write(&trailer, 1);
+			_ofs.flush();
+			ok = _ofs.good();
+			_ofs.close();
+		}
+		catch (...)
+		{
+			ok = false;
+		}
+		_recording = false;
+		return ok;
 	}
 }	 // namespace ImVis

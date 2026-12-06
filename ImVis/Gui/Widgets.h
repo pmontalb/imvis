@@ -63,6 +63,10 @@ namespace ImVis
 	void NewLine() noexcept;
 	void Dummy(Vec2 size) noexcept;
 
+	// ---- Keyboard Shortcuts ----
+	[[nodiscard]] bool IsKeyPressed(ImGuiKey key, bool repeat = false) noexcept;
+	[[nodiscard]] bool IsShortcutPressed(ImGuiKey key, bool ctrl = true, bool shift = false, bool alt = false) noexcept;
+
 	// ---- Buttons & Toggles ----
 	[[nodiscard]] bool Button(std::string_view label, Vec2 size = { 0.0f, 0.0f });
 	[[nodiscard]] bool SmallButton(std::string_view label);

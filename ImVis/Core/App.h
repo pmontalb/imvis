@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ImVis/Core/Export.h"
 #include "ImVis/Core/Theme.h"
 #include "ImVis/Core/Types.h"
 
@@ -51,6 +52,10 @@ namespace ImVis
 		void SetTheme(const Theme& theme) noexcept;
 		void RequestClose() noexcept;
 		void RequestScreenshot(std::filesystem::path path);
+		void StartRecording(std::filesystem::path path, int fps = 30, std::uint16_t loopCount = 0);
+		void StopRecording() noexcept;
+		[[nodiscard]] bool IsRecording() const noexcept { return _recordingActive || _gifRecorder.IsRecording(); }
+		[[nodiscard]] std::size_t RecordedFrameCount() const noexcept { return _gifRecorder.FrameCount(); }
 
 		void Run(const std::function<void(const FrameContext&)>& onFrame);
 
@@ -58,6 +63,12 @@ namespace ImVis
 		GLFWwindow* _window = nullptr;
 		AppConfig _config {};
 		std::filesystem::path _pendingScreenshot {};
+		GifRecorder _gifRecorder {};
+		std::filesystem::path _recordingPath {};
+		int _recordingFps = 30;
+		std::uint16_t _recordingLoopCount = 0;
+		double _recordingLastCaptureTime = -1.0;
+		bool _recordingActive = false;
 #if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
 		bool _imguiInitialized = false;
 		bool _implotInitialized = false;

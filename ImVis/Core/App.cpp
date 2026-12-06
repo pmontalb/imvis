@@ -144,6 +144,30 @@ namespace ImVis
 		_pendingScreenshot = std::move(path);
 	}
 
+	void App::StartRecording(std::filesystem::path path, const int fps, const std::uint16_t loopCount)
+	{
+		if (_gifRecorder.IsRecording())
+		{
+			_gifRecorder.End();
+		}
+		_recordingPath = std::move(path);
+		_recordingFps = fps > 0 ? fps : 30;
+		_recordingLoopCount = loopCount;
+		_recordingLastCaptureTime = -1.0;
+		_recordingActive = !_recordingPath.empty();
+	}
+
+	void App::StopRecording() noexcept
+	{
+		_recordingActive = false;
+		_recordingLastCaptureTime = -1.0;
+		if (_gifRecorder.IsRecording())
+		{
+			_gifRecorder.End();
+		}
+		_recordingPath.clear();
+	}
+
 	void App::Run(const std::function<void(const FrameContext&)>& onFrame)
 	{
 #if defined(IMVIS_HAS_GLFW) && IMVIS_HAS_GLFW
@@ -208,6 +232,33 @@ namespace ImVis
 				_pendingScreenshot.clear();
 			}
 
+			if (_recordingActive)
+			{
+				if (!_gifRecorder.IsRecording())
+				{
+					if (!_gifRecorder.Begin(_recordingPath, fbWidth, fbHeight, _recordingFps, _recordingLoopCount))
+					{
+						std::fprintf(stderr, "ImVis::App: Failed to start GIF recording to %s\n", _recordingPath.string().c_str());
+						_recordingActive = false;
+						_recordingPath.clear();
+					}
+				}
+				if (_gifRecorder.IsRecording())
+				{
+					const double framePeriod = 1.0 / static_cast<double>(_recordingFps);
+					const bool firstFrame = _recordingLastCaptureTime < 0.0;
+					if (firstFrame || (now - _recordingLastCaptureTime) >= framePeriod)
+					{
+						_recordingLastCaptureTime = now;
+						if (!_gifRecorder.CaptureFramebuffer(fbWidth, fbHeight))
+						{
+							std::fprintf(stderr, "ImVis::App: Failed to capture GIF frame for %s\n", _recordingPath.string().c_str());
+							StopRecording();
+						}
+					}
+				}
+			}
+
 			if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) != 0)
 			{
 				GLFWwindow* backupContext = glfwGetCurrentContext();
@@ -218,6 +269,7 @@ namespace ImVis
 
 			glfwSwapBuffers(_window);
 		}
+		StopRecording();
 #else
 		if (onFrame)
 		{

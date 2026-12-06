@@ -318,6 +318,21 @@ namespace ImVis
 		return { avail.x, avail.y };
 	}
 
+	bool IsKeyPressed(const ImGuiKey key, const bool repeat) noexcept
+	{
+		return !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(key, repeat);
+	}
+
+	bool IsShortcutPressed(const ImGuiKey key, const bool ctrl, const bool shift, const bool alt) noexcept
+	{
+		const ImGuiIO& io = ImGui::GetIO();
+		if (io.WantTextInput)
+		{
+			return false;
+		}
+		return io.KeyCtrl == ctrl && io.KeyShift == shift && io.KeyAlt == alt && ImGui::IsKeyPressed(key, false);
+	}
+
 	void DockSpaceLeftCenter(const std::string_view leftWindow, const std::string_view centerWindow, const float leftRatio)
 	{
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();

@@ -260,7 +260,7 @@ namespace ImVis::Data
 	{
 		using CleanV = std::remove_cvref_t<V>;
 		using T = typename CleanV::ScalarType;
-		constexpr MemoryLocation loc = la::OnHost<CleanV::ProviderValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
+		constexpr MemoryLocation loc = la::OnHost<CleanV::DomainValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
 		return Series1DView<T> {
 			.data = vec.Data(),
 			.count = vec.Size(),
@@ -316,7 +316,7 @@ namespace ImVis::Data
 	{
 		using CleanM = std::remove_cvref_t<M>;
 		using T = typename CleanM::ScalarType;
-		constexpr MemoryLocation loc = la::OnHost<CleanM::ProviderValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
+		constexpr MemoryLocation loc = la::OnHost<CleanM::DomainValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
 		constexpr Layout2D layout = (CleanM::Layout == la::MatrixLayout::RowMajor) ? Layout2D::RowMajor : Layout2D::ColumnMajor;
 		return Grid2DView<T> {
 			.data = mat.Data(),
@@ -382,7 +382,7 @@ namespace ImVis::Data
 	{
 		using CleanT = std::remove_cvref_t<Tns>;
 		using T = typename CleanT::ScalarType;
-		constexpr MemoryLocation loc = la::OnHost<CleanT::ProviderValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
+		constexpr MemoryLocation loc = la::OnHost<CleanT::DomainValue>() ? MemoryLocation::Host : MemoryLocation::CudaDevice;
 		return Volume3DView<T> {
 			.data = tensor.Data(),
 			.rows = tensor.Rows(),

@@ -8,15 +8,15 @@
 
 | 2D Core Plots (Styled Lines, ErrorBars, Bars, Polar) | 2D GPU Fields (Imagesc, PColor, Contours, LIC, Quiver, Stream) |
 | :---: | :---: |
-| ![2D Core Plots](docs/images/2d_plots.png) | ![2D GPU Fields](docs/images/2d_fields.png) |
+| ![2D Core Plots](docs/images/2d_plots.gif) | ![2D GPU Fields](docs/images/2d_fields.gif) |
 
 | 3D OpenGL 4.6 Engine (SurfC, Mesh, Plot3, Quiver3) | 3D Volumetric (Slice3D, GPU VolShow, Isosurface, Contour3) |
 | :---: | :---: |
-| ![3D OpenGL 4.6 Engine](docs/images/3d_plots.png) | ![3D Volumetric](docs/images/3d_volumetric_plots.png) |
+| ![3D OpenGL 4.6 Engine](docs/images/3d_plots.gif) | ![3D Volumetric](docs/images/3d_volumetric_plots.png) |
 
 | Statistics, Hexbin, Spy, Dual-Axis & Interactive Tools | Extended Parity (Area, ECDF, Rose, EventPlot, Waterfall, Bar3) |
 | :---: | :---: |
-| ![Stats & Interactive](docs/images/stats_plots.png) | ![Extended Parity](docs/images/extended_plots.png) |
+| ![Stats & Interactive](docs/images/stats_plots.gif) | ![Extended Parity](docs/images/extended_plots.png) |
 
 ---
 
@@ -38,6 +38,7 @@
   - **Tier-1 Pooled Async D2D Fast Path**: existing `cudaMalloc`-backed `la::` GPU objects render directly in `Plot`, `Imagesc`, `PColor`, `Quiver`, `LicField`, `Surf`, `Slice3D`, and `VolShow` with 0 host copies (configurable via `SetZeroCopyPolicy`).
 - **Publication Export & Typography (`ImVis/Core/`)**
   - Zero-dependency PNG framebuffer export (`SaveFig`, `WritePngRgba`).
+  - Zero-dependency streaming animated **GIF89a** recording (`GifRecorder`, `App::StartRecording` / `App::StopRecording`; `Ctrl+R` / `F9` in `ImVisPlotGallery`).
   - Zero-dependency vector **SVG 1.1** exporter (`SvgPlot2D`).
   - Lightweight TeX-to-Unicode converter (`FormatTex`) for Greek letters, math operators, and super/subscripts.
   - 12 scientific colormaps (`Parula`, `Viridis`, `Plasma`, `Inferno`, `Magma`, `Turbo`, `Jet`, `CoolWarm`, `RdBu`, `Gray`, `Hot`, `Hsv`) and 4 themes (`MatlabDark`, `MatlabLight`, `MatplotlibClassic`, `SeabornDarkgrid`).

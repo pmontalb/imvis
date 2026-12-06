@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,6 +20,38 @@ namespace ImVis
 	// Captures the currently bound OpenGL framebuffer (or sub-rectangle) and saves it as a PNG file
 	[[nodiscard]] bool SaveFig(const std::filesystem::path& path, int x, int y, int width, int height);
 	[[nodiscard]] bool SaveFig(const std::filesystem::path& path, int width, int height);
+
+	// Zero-dependency streaming RGBA8 -> GIF89a animated GIF recorder
+	class GifRecorder
+	{
+	public:
+		GifRecorder() = default;
+		~GifRecorder() noexcept;
+
+		GifRecorder(const GifRecorder&) = delete;
+		GifRecorder& operator=(const GifRecorder&) = delete;
+		GifRecorder(GifRecorder&&) noexcept = default;
+		GifRecorder& operator=(GifRecorder&&) noexcept = default;
+
+		[[nodiscard]] bool Begin(const std::filesystem::path& path, int width, int height, int fps = 30, std::uint16_t loopCount = 0);
+		[[nodiscard]] bool AddFrameRgba(std::span<const std::uint8_t> rgbaPixels, int width, int height, int delayCentiseconds = -1);
+		[[nodiscard]] bool CaptureFramebuffer(int x, int y, int width, int height, int delayCentiseconds = -1);
+		[[nodiscard]] bool CaptureFramebuffer(int width, int height, int delayCentiseconds = -1);
+		bool End() noexcept;
+
+		[[nodiscard]] bool IsRecording() const noexcept { return _recording; }
+		[[nodiscard]] std::size_t FrameCount() const noexcept { return _frameCount; }
+
+	private:
+		std::ofstream _ofs {};
+		std::vector<std::uint8_t> _captureBuf {};
+		std::vector<std::uint8_t> _indexBuf {};
+		int _width = 0;
+		int _height = 0;
+		int _defaultDelayCs = 3;
+		std::size_t _frameCount = 0;
+		bool _recording = false;
+	};
 
 	// Zero-dependency Publication-Quality 2D Vector SVG 1.1 Exporter
 	class SvgPlot2D
