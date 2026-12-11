@@ -219,13 +219,15 @@ namespace ImVis
 
 		[[nodiscard]] std::string ToSvgHex(const Color4 c)
 		{
+			static constexpr char hex[] = "0123456789ABCDEF";
 			const auto clampU8 = [](const float v) noexcept -> unsigned int
 			{
 				return static_cast<unsigned int>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
 			};
-			std::array<char, 16> buf {};
-			std::snprintf(buf.data(), buf.size(), "#%02X%02X%02X", clampU8(c.r), clampU8(c.g), clampU8(c.b));
-			return std::string(buf.data());
+			const auto r = clampU8(c.r);
+			const auto g = clampU8(c.g);
+			const auto b = clampU8(c.b);
+			return std::string { '#', hex[(r >> 4U) & 0xFU], hex[r & 0xFU], hex[(g >> 4U) & 0xFU], hex[g & 0xFU], hex[(b >> 4U) & 0xFU], hex[b & 0xFU] };
 		}
 
 		[[nodiscard]] std::string_view ToSvgDashArray(const LinePattern pat) noexcept
