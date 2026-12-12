@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -471,6 +472,15 @@ namespace ImVis
 	// =========================================================================
 	namespace CudaDetail
 	{
+		inline void CudaCheck(const cudaError_t err, const char* const call) noexcept
+		{
+			if (err != cudaSuccess)
+			{
+				std::fprintf(stderr, "ImVis CUDA error in %s: %s (%d)\n", call, cudaGetErrorString(err), static_cast<int>(err));
+				std::exit(EXIT_FAILURE);
+			}
+		}
+
 		struct StagedGlCudaBuffer
 		{
 			Gpu::GlBuffer buffer {};
@@ -513,7 +523,7 @@ namespace ImVis
 				}
 				buffer.EnsureCreated(Gpu::GlShaderStorageBuffer);
 				buffer.Allocate(bytes, nullptr, Gpu::GlDynamicDraw);
-				cudaGraphicsGLRegisterBuffer(&resource, buffer.Id(), cudaGraphicsRegisterFlagsWriteDiscard);
+				CudaCheck(cudaGraphicsGLRegisterBuffer(&resource, buffer.Id(), cudaGraphicsRegisterFlagsWriteDiscard), "cudaGraphicsGLRegisterBuffer");
 				capacityBytes = bytes;
 			}
 		};
@@ -548,22 +558,22 @@ namespace ImVis
 				return 0;
 			}
 
-			cudaGraphicsMapResources(1, &entry.resource, stream);
+			CudaCheck(cudaGraphicsMapResources(1, &entry.resource, stream), "cudaGraphicsMapResources");
 			void* mappedDst = nullptr;
 			std::size_t mappedBytes = 0;
-			cudaGraphicsResourceGetMappedPointer(&mappedDst, &mappedBytes, entry.resource);
+			CudaCheck(cudaGraphicsResourceGetMappedPointer(&mappedDst, &mappedBytes, entry.resource), "cudaGraphicsResourceGetMappedPointer");
 			if (mappedDst != nullptr && mappedBytes >= sizeBytes)
 			{
-				cudaMemcpyAsync(mappedDst, deviceSrcPtr, sizeBytes, cudaMemcpyDeviceToDevice, stream);
+				CudaCheck(cudaMemcpyAsync(mappedDst, deviceSrcPtr, sizeBytes, cudaMemcpyDeviceToDevice, stream), "cudaMemcpyAsync");
 			}
-			cudaGraphicsUnmapResources(1, &entry.resource, stream);
+			CudaCheck(cudaGraphicsUnmapResources(1, &entry.resource, stream), "cudaGraphicsUnmapResources");
 			if (stream == nullptr)
 			{
-				cudaDeviceSynchronize();
+				CudaCheck(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
 			}
 			else
 			{
-				cudaStreamSynchronize(stream);
+				CudaCheck(cudaStreamSynchronize(stream), "cudaStreamSynchronize");
 			}
 			return entry.buffer.Id();
 		}
