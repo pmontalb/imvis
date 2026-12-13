@@ -27,6 +27,7 @@ namespace ImVis::Detail2D
 		Color4 edgeColor = Color4::Black(0.55f);
 		bool overlayContours = false;
 		int contourLevels = 12;
+		float contourWidth = 1.0f;
 		int textureWidth = 512;
 		int textureHeight = 512;
 		RenderBackend backend = RenderBackend::Auto;
@@ -41,6 +42,7 @@ namespace ImVis::Detail2D
 		Colormap colormap = Colormap::Parula;
 		bool overlayContours = false;
 		int contourLevels = 12;
+		float contourWidth = 1.0f;
 		int textureWidth = 512;
 		int textureHeight = 512;
 	};
@@ -51,7 +53,10 @@ namespace ImVis::Detail2D
 		RangeD domainY { 0.0, 1.0 };
 		std::size_t stride = 4;
 		float scale = 1.0f;
+		float lineWidth = 1.0f;
 		float maxMagnitude = 1.0f;
+		bool colorByMagnitude = true;
+		Color4 fixedColor = Color4::Blue();
 		Colormap colormap = Colormap::Parula;
 		int textureWidth = 512;
 		int textureHeight = 512;

@@ -684,7 +684,8 @@ namespace ImVis
 			const double scaleMax = 1.0,
 			const Colormap cmap = Colormap::Parula,
 			const bool overlayContours = false,
-			const RenderBackend backend = RenderBackend::Auto)
+			const RenderBackend backend = RenderBackend::Auto,
+			const float contourWidth = 1.0f)
 		{
 			const auto g = Data::ToGrid2D(grid);
 			if (g.Empty())
@@ -713,7 +714,8 @@ namespace ImVis
 				.scaleMin = scaleMin,
 				.scaleMax = scaleMax,
 				.colormap = cmap,
-				.overlayContours = overlayContours
+				.overlayContours = overlayContours,
+				.contourWidth = contourWidth
 			};
 			if (g.IsGlZeroCopy())
 			{
@@ -969,7 +971,10 @@ namespace ImVis
 					.domainY = opts.domainY,
 					.stride = opts.stride,
 					.scale = opts.scale,
+					.lineWidth = opts.lineWidth,
 					.maxMagnitude = 1.0f,
+					.colorByMagnitude = opts.colorByMagnitude,
+					.fixedColor = opts.fixedColor,
 					.colormap = opts.colormap
 				};
 				Detail2D::RenderQuiverGpu(id, true, ug.glBufferId, vg.glBufferId, nullptr, nullptr, std::is_same_v<T, double>, ug.rows, ug.cols, ug.rowStride, ug.colStride, gOpts);
@@ -991,7 +996,10 @@ namespace ImVis
 							.domainY = opts.domainY,
 							.stride = opts.stride,
 							.scale = opts.scale,
+							.lineWidth = opts.lineWidth,
 							.maxMagnitude = 1.6f,
+							.colorByMagnitude = opts.colorByMagnitude,
+							.fixedColor = opts.fixedColor,
 							.colormap = opts.colormap
 						};
 						Detail2D::RenderQuiverGpu(id, true, glU, glV, nullptr, nullptr, std::is_same_v<T, double>, ug.rows, ug.cols, ug.rowStride, ug.colStride, gOpts);
@@ -1011,7 +1019,10 @@ namespace ImVis
 					.domainY = opts.domainY,
 					.stride = opts.stride,
 					.scale = opts.scale,
+					.lineWidth = opts.lineWidth,
 					.maxMagnitude = 1.6f,
+					.colorByMagnitude = opts.colorByMagnitude,
+					.fixedColor = opts.fixedColor,
 					.colormap = opts.colormap
 				};
 				if constexpr ((std::is_same_v<T, float> || std::is_same_v<T, double>) && std::is_same_v<T, typename decltype(vg)::ScalarType>)

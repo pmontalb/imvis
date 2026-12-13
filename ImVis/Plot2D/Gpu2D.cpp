@@ -68,6 +68,7 @@ uniform float uMin;
 uniform float uMax;
 uniform int uOverlayContours;
 uniform float uContourLevels;
+uniform float uContourWidth;
 
 out vec4 fragColor;
 
@@ -96,7 +97,7 @@ void main() {
 	if (uOverlayContours != 0) {
 		float scaled = t * uContourLevels;
 		float dist = abs(fract(scaled - 0.5) - 0.5) / max(fwidth(scaled), 1e-4);
-		float line = 1.0 - smoothstep(0.5, 1.4, dist);
+		float line = 1.0 - smoothstep(0.35 * uContourWidth, 0.95 * uContourWidth, dist);
 		rgb = mix(rgb, vec3(0.05, 0.05, 0.05), line * 0.65);
 	}
 	fragColor = vec4(rgb, 1.0);
@@ -120,6 +121,7 @@ uniform float uMin;
 uniform float uMax;
 uniform int uOverlayContours;
 uniform float uContourLevels;
+uniform float uContourWidth;
 
 out vec4 fragColor;
 
@@ -148,7 +150,7 @@ void main() {
 	if (uOverlayContours != 0) {
 		float scaled = t * uContourLevels;
 		float dist = abs(fract(scaled - 0.5) - 0.5) / max(fwidth(scaled), 1e-4);
-		float line = 1.0 - smoothstep(0.5, 1.4, dist);
+		float line = 1.0 - smoothstep(0.35 * uContourWidth, 0.95 * uContourWidth, dist);
 		rgb = mix(rgb, vec3(0.05, 0.05, 0.05), line * 0.65);
 	}
 	fragColor = vec4(rgb, 1.0);
@@ -349,6 +351,7 @@ uniform uint uGridCols;
 uniform uint uGridRows;
 uniform float uMaxMag;
 uniform float uScale;
+uniform float uArrowWidth;
 
 out float vNormMag;
 
@@ -372,8 +375,8 @@ void main() {
 	vec2 dir = (mag > 1e-6) ? (vel / mag) : vec2(1.0, 0.0);
 	vec2 perp = vec2(-dir.y, dir.x);
 	float arrowLen = min(cellSize.x, cellSize.y) * 0.85 * uScale * vNormMag;
-	float shaftW = arrowLen * 0.08;
-	float headW = arrowLen * 0.24;
+	float shaftW = arrowLen * 0.06 * uArrowWidth;
+	float headW = arrowLen * 0.22 * uArrowWidth;
 	float shaftEnd = arrowLen * 0.65;
 
 	// Local arrow coordinates (along dir, along perp)
@@ -404,6 +407,7 @@ uniform uint uGridCols;
 uniform uint uGridRows;
 uniform float uMaxMag;
 uniform float uScale;
+uniform float uArrowWidth;
 
 out float vNormMag;
 
@@ -427,8 +431,8 @@ void main() {
 	vec2 dir = (mag > 1e-6) ? (vel / mag) : vec2(1.0, 0.0);
 	vec2 perp = vec2(-dir.y, dir.x);
 	float arrowLen = min(cellSize.x, cellSize.y) * 0.85 * uScale * vNormMag;
-	float shaftW = arrowLen * 0.08;
-	float headW = arrowLen * 0.24;
+	float shaftW = arrowLen * 0.06 * uArrowWidth;
+	float headW = arrowLen * 0.22 * uArrowWidth;
 	float shaftEnd = arrowLen * 0.65;
 
 	vec2 localPos[9] = vec2[9](
@@ -447,9 +451,11 @@ void main() {
 #version 430 core
 in float vNormMag;
 uniform sampler1D uColormap;
+uniform int uUseFixedColor;
+uniform vec4 uFixedColor;
 out vec4 fragColor;
 void main() {
-	fragColor = vec4(texture(uColormap, vNormMag).rgb, 1.0);
+	fragColor = (uUseFixedColor != 0) ? uFixedColor : vec4(texture(uColormap, vNormMag).rgb, 1.0);
 }
 )glsl";
 
@@ -479,6 +485,7 @@ uniform vec4 uOverrideColor;
 uniform int uUseOverride;
 uniform int uOverlayContours;
 uniform float uContourLevels;
+uniform float uContourWidth;
 
 out vec4 fragColor;
 
@@ -697,6 +704,7 @@ void main() {
 		prog.SetFloat("uMax", static_cast<float>(opts.scaleMax));
 		prog.SetInt("uOverlayContours", opts.overlayContours ? 1 : 0);
 		prog.SetFloat("uContourLevels", static_cast<float>(std::max(1, opts.contourLevels)));
+		prog.SetFloat("uContourWidth", std::max(0.05f, opts.contourWidth));
 		prog.SetInt("uColormap", 0);
 		shared.cmapTex.Bind(0);
 
@@ -744,11 +752,10 @@ void main() {
 		shared.cmapTex.Update(opts.colormap);
 
 		const auto& gl = Gpu::Gl();
-		const Theme& theme = ActiveTheme();
 		fbo.BindForDrawing();
 		gl.Disable(Gpu::GlDepthTest);
 		gl.Enable(Gpu::GlMultisample);
-		gl.ClearColor(theme.plotBg.r, theme.plotBg.g, theme.plotBg.b, 1.0f);
+		gl.ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		gl.Clear(Gpu::GlColorBufferBit);
 
 		const std::size_t step = std::max<std::size_t>(1, opts.stride);
@@ -783,7 +790,10 @@ void main() {
 		prog.SetUInt("uGridRows", static_cast<std::uint32_t>(gridRows));
 		prog.SetFloat("uMaxMag", std::max(opts.maxMagnitude, 1e-6f));
 		prog.SetFloat("uScale", opts.scale);
+		prog.SetFloat("uArrowWidth", std::max(opts.lineWidth, 0.05f));
 		prog.SetInt("uColormap", 0);
+		prog.SetInt("uUseFixedColor", opts.colorByMagnitude ? 0 : 1);
+		prog.SetColor("uFixedColor", opts.fixedColor);
 		shared.cmapTex.Bind(0);
 
 		shared.emptyVao.Bind();
